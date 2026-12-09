@@ -1,0 +1,6 @@
+{
+  "name": "Vibness",
+  "description": "Modern dark purple-and-charcoal social platform for posts, reels, long videos, live chat, and bKash/Nagad post promotion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

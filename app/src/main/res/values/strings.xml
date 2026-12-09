@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Vibness</string>
+    <string name="tagline">Posts, Reels, Videos, Chat &amp; Boost</string>
+    <string name="enter_vibness">Enter Vibness</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_reels">Reels</string>
+    <string name="nav_videos">Videos</string>
+    <string name="nav_messages">Messages</string>
+    <string name="nav_profile">Profile</string>
+    <string name="create_post">Create Post</string>
+    <string name="promote_post">Promote Post</string>
+    <string name="promote">Promote</string>
+    <string name="promoted_badge">Promoted</string>
+    <string name="confirm_payment">Confirm Payment</string>
+    <string name="bkash">bKash</string>
+    <string name="nagad">Nagad</string>
+</resources>

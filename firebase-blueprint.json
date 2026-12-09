@@ -1,0 +1,256 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Public Vibness creator profile keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "Creator display name" },
+        "username": { "type": "string", "description": "@handle" },
+        "bio": { "type": "string", "description": "Short creator bio" },
+        "verified": { "type": "boolean", "description": "Paid blue verified badge flag" },
+        "phoneVerified": { "type": "boolean", "description": "Whether phone OTP verification succeeded" },
+        "avatarUriString": { "type": "string", "description": "Avatar URI string or empty" },
+        "coverBannerUriString": { "type": "string", "description": "Cover banner URI string or empty" },
+        "followersCount": { "type": "integer", "description": "Follower count" },
+        "followingCount": { "type": "integer", "description": "Following count" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "username",
+        "bio",
+        "verified",
+        "phoneVerified",
+        "avatarUriString",
+        "coverBannerUriString",
+        "followersCount",
+        "followingCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateContact": {
+      "title": "Private Phone & SMS OTP Verification",
+      "description": "Owner-only PII record storing phone number and OTP verification state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "otpCode": { "type": "string" },
+        "otpPurpose": { "type": "string" },
+        "phoneVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "phoneNumber",
+        "otpCode",
+        "otpPurpose",
+        "phoneVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VibnessPost": {
+      "title": "Vibness Post, Reel, or Long Video",
+      "description": "Social feed item published by an authenticated creator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorHandle": { "type": "string" },
+        "creatorVerified": { "type": "boolean" },
+        "creatorAvatarUri": { "type": "string" },
+        "type": { "type": "string", "enum": ["PHOTO", "TEXT", "REEL", "LONG_VIDEO"] },
+        "title": { "type": "string" },
+        "caption": { "type": "string" },
+        "durationText": { "type": "string" },
+        "mediaUriString": { "type": "string" },
+        "sharesCount": { "type": "integer" },
+        "promoted": { "type": "boolean" },
+        "promotionMethod": { "type": "string" },
+        "promotionStatusLabel": { "type": "string" },
+        "promotionAmountBdt": { "type": "integer" },
+        "promotionDurationDays": { "type": "integer" },
+        "promotionReach": { "type": "string" },
+        "promotionReceiver": { "type": "string" },
+        "promotionSenderPhone": { "type": "string" },
+        "promotionTrxId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "creatorName",
+        "creatorHandle",
+        "creatorVerified",
+        "creatorAvatarUri",
+        "type",
+        "title",
+        "caption",
+        "durationText",
+        "mediaUriString",
+        "sharesCount",
+        "promoted",
+        "promotionMethod",
+        "promotionStatusLabel",
+        "promotionAmountBdt",
+        "promotionDurationDays",
+        "promotionReach",
+        "promotionReceiver",
+        "promotionSenderPhone",
+        "promotionTrxId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "Post Like",
+      "description": "Like record keyed by postId_userId.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "Post Comment",
+      "description": "Comment on a Vibness post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorVerified": { "type": "boolean" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "authorName", "authorHandle", "authorVerified", "text", "createdAt"]
+    },
+    "PromotionRecord": {
+      "title": "Post Promotion Payment Record",
+      "description": "bKash, Nagad, Rocket, or Upay Send Money payment record for promoting a post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "postId": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "budgetBdt": { "type": "integer" },
+        "estimatedReach": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "UPAY"] },
+        "receiverNumber": { "type": "string" },
+        "senderPhoneNumber": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "postId",
+        "durationDays",
+        "budgetBdt",
+        "estimatedReach",
+        "paymentMethod",
+        "receiverNumber",
+        "senderPhoneNumber",
+        "transactionId",
+        "statusLabel",
+        "createdAt"
+      ]
+    },
+    "VerificationPayment": {
+      "title": "Paid Verified Badge Payment",
+      "description": "Payment submission via Send Money to 01577036770 to unlock the blue Verified Badge.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "feeBdt": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "UPAY"] },
+        "receiverNumber": { "type": "string" },
+        "senderPhoneNumber": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "feeBdt",
+        "paymentMethod",
+        "receiverNumber",
+        "senderPhoneNumber",
+        "transactionId",
+        "statusLabel",
+        "createdAt"
+      ]
+    },
+    "ChatThread": {
+      "title": "Direct Chat Thread",
+      "description": "1:1 creator chat thread.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "creatorAId": { "type": "string" },
+        "creatorAName": { "type": "string" },
+        "creatorAHandle": { "type": "string" },
+        "creatorAVerified": { "type": "boolean" },
+        "creatorAAvatar": { "type": "string" },
+        "creatorBId": { "type": "string" },
+        "creatorBName": { "type": "string" },
+        "creatorBHandle": { "type": "string" },
+        "creatorBVerified": { "type": "boolean" },
+        "creatorBAvatar": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "memberUids",
+        "creatorAId",
+        "creatorAName",
+        "creatorAHandle",
+        "creatorAVerified",
+        "creatorAAvatar",
+        "creatorBId",
+        "creatorBName",
+        "creatorBHandle",
+        "creatorBVerified",
+        "creatorBAvatar",
+        "lastMessageText",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Message inside a chat thread.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "senderId", "memberUids", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Public creator profiles" },
+    "/users/{userId}/private/{docId}": { "schema": "PrivateContact", "description": "Owner-only phone and SMS OTP state" },
+    "/posts/{postId}": { "schema": "VibnessPost", "description": "Posts, reels, and long videos" },
+    "/post_likes/{likeId}": { "schema": "PostLike", "description": "Post likes" },
+    "/post_comments/{commentId}": { "schema": "PostComment", "description": "Post comments" },
+    "/promotions/{promotionId}": { "schema": "PromotionRecord", "description": "Post boost payments" },
+    "/verification_payments/{userId}": { "schema": "VerificationPayment", "description": "Paid verified badge payments" },
+    "/chats/{chatId}": { "schema": "ChatThread", "description": "Direct message threads" },
+    "/chats/{chatId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Direct messages" }
+  }
+}
