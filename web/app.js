@@ -57,6 +57,9 @@ const ui = {
   settingsMsg: null,
   commentPostId: null,
   videoPlayerPostId: null,
+  openMenuPostId: null,
+  editPostDraft: null,
+  sharePostId: null,
   createDraft: defaultCreateDraft("TEXT"),
   editProfileDraft: null,
   promotionDraft: null,
@@ -153,6 +156,7 @@ function defaultCreateDraft(type = "TEXT") {
     caption: "",
     keywords: "",
     hashtags: "",
+    audience: "PUBLIC",
     duration: type === "REEL" ? "0:30" : type === "LONG_VIDEO" ? "08:45" : "",
     mediaFile: null,
     mediaPreviewUrl: null
@@ -390,6 +394,29 @@ function syncCreateDraftInputsFromDom() {
   if (kwEl) ui.createDraft.keywords = kwEl.value;
   if (tagEl) ui.createDraft.hashtags = tagEl.value;
   if (durEl) ui.createDraft.duration = durEl.value;
+}
+
+function syncEditPostDraftInputsFromDom() {
+  if (ui.modal !== "EDIT_POST" || !ui.editPostDraft) return;
+  const t = document.getElementById("epost-title");
+  const c = document.getElementById("epost-caption");
+  const kw = document.getElementById("epost-keywords");
+  const ht = document.getElementById("epost-hashtags");
+  if (t) ui.editPostDraft.title = t.value;
+  if (c) ui.editPostDraft.caption = c.value;
+  if (kw) ui.editPostDraft.keywords = kw.value;
+  if (ht) ui.editPostDraft.hashtags = ht.value;
+}
+
+function buildPostLink(postId) {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return `${base}#/home?post=${encodeURIComponent(postId)}`;
+}
+
+function copyTextSafe(text) {
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
 }
 
 function syncEditDraftInputsFromDom() {
@@ -759,6 +786,13 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("click", (e) => {
+  if (ui.openMenuPostId && !e.target.closest(".post-menu-wrap")) {
+    ui.openMenuPostId = null;
+    if (!e.target.closest("[data-action]")) {
+      render();
+      return;
+    }
+  }
   const target = e.target.closest("[data-action]");
   if (!target) return;
   const action = target.dataset.action;
@@ -793,6 +827,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "open-analytics") {
+    ui.openMenuPostId = null;
     ui.analyticsFilter = "ALL";
     ui.modal = "ANALYTICS";
     render();
@@ -1133,10 +1168,80 @@ document.addEventListener("click", (e) => {
     render();
     return;
   }
+  if (action === "set-create-audience") {
+    syncCreateDraftInputsFromDom();
+    ui.createDraft.audience = target.dataset.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC";
+    render();
+    return;
+  }
+  if (action === "set-edit-audience") {
+    syncEditPostDraftInputsFromDom();
+    if (ui.editPostDraft) {
+      ui.editPostDraft.audience = target.dataset.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC";
+    }
+    render();
+    return;
+  }
+  if (action === "toggle-post-menu") {
+    const pid = target.dataset.postId;
+    ui.openMenuPostId = ui.openMenuPostId === pid ? null : pid;
+    render();
+    return;
+  }
+  if (action === "toggle-follow") {
+    const u = getActiveUser();
+    const targetUid = target.dataset.userId;
+    if (!u || !targetUid || targetUid === u.id) return;
+    u.followingUserIds = Array.isArray(u.followingUserIds) ? u.followingUserIds : [];
+    const targetUser = store.users[targetUid];
+    const wasFollowing = u.followingUserIds.includes(targetUid);
+    if (wasFollowing) {
+      u.followingUserIds = u.followingUserIds.filter((id) => id !== targetUid);
+      u.followingCount = Math.max(0, (u.followingCount || 1) - 1);
+      if (targetUser) targetUser.followersCount = Math.max(0, (targetUser.followersCount || 1) - 1);
+      showToast(`Unfollowed ${targetUser?.fullName || "creator"}`);
+    } else {
+      u.followingUserIds = [...u.followingUserIds, targetUid];
+      u.followingCount = (u.followingCount || 0) + 1;
+      if (targetUser) targetUser.followersCount = (targetUser.followersCount || 0) + 1;
+      showToast(`Following ${targetUser?.fullName || "creator"}`);
+    }
+    ui.openMenuPostId = null;
+    persist();
+    render();
+    return;
+  }
+  if (action === "open-edit-post") {
+    const u = getActiveUser();
+    const post = store.posts.find((p) => p.id === target.dataset.postId);
+    if (!u || !post || post.creator?.id !== u.id) return;
+    ui.openMenuPostId = null;
+    ui.editPostDraft = {
+      postId: post.id,
+      title: post.title || "",
+      caption: post.caption || "",
+      audience: post.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC",
+      keywords: (post.keywords || []).join(", "),
+      hashtags: (post.hashtags || []).join(" ")
+    };
+    ui.modal = "EDIT_POST";
+    render();
+    return;
+  }
+  if (action === "copy-post-link") {
+    const postId = target.dataset.postId;
+    ui.openMenuPostId = null;
+    copyTextSafe(buildPostLink(postId));
+    showToast("Post link copied!");
+    render();
+    return;
+  }
   if (action === "close-modal") {
     ui.modal = null;
     ui.promotionDraft = null;
     ui.verificationDraft = null;
+    ui.editPostDraft = null;
+    ui.sharePostId = null;
     render();
     return;
   }
@@ -1144,6 +1249,8 @@ document.addEventListener("click", (e) => {
     ui.modal = null;
     ui.promotionDraft = null;
     ui.verificationDraft = null;
+    ui.editPostDraft = null;
+    ui.sharePostId = null;
     render();
     return;
   }
@@ -1169,12 +1276,20 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "open-comments") {
+    ui.openMenuPostId = null;
     ui.commentPostId = target.dataset.postId;
     ui.modal = "COMMENTS";
     render();
     return;
   }
-  if (action === "share-post") {
+  if (action === "open-share-sheet" || action === "share-post") {
+    ui.openMenuPostId = null;
+    ui.sharePostId = target.dataset.postId;
+    ui.modal = "SHARE_POST";
+    render();
+    return;
+  }
+  if (action === "share-copy-link") {
     const u = getActiveUser();
     const post = store.posts.find((p) => p.id === target.dataset.postId);
     if (!u || !post) return;
@@ -1183,16 +1298,88 @@ document.addEventListener("click", (e) => {
     pushNotification(u.id, {
       type: "SHARE",
       title: "Post Shared",
-      message: `Shared "${(post.title || post.caption).slice(0, 36)}"`,
+      message: `Copied link for "${(post.title || post.caption).slice(0, 36)}"`,
       relatedPostId: post.id
     });
+    copyTextSafe(buildPostLink(post.id));
     persist();
+    ui.modal = null;
+    ui.sharePostId = null;
     showToast("Post link copied & shared!");
+    render();
+    return;
+  }
+  if (action === "share-native") {
+    const u = getActiveUser();
+    const post = store.posts.find((p) => p.id === target.dataset.postId);
+    if (!u || !post) return;
+    const url = buildPostLink(post.id);
+    const shareText = [post.title, post.caption].filter(Boolean).join(" — ") || "Check out this post on Vibness";
+    post.sharesCount = (post.sharesCount || 0) + 1;
+    store.signalsByUser[u.id] = boostSignals(store.signalsByUser[u.id], post, { fromShareOrComment: true });
+    persist();
+    ui.modal = null;
+    ui.sharePostId = null;
+    if (navigator.share) {
+      navigator.share({ title: "Vibness Post", text: shareText, url }).catch(() => {
+        copyTextSafe(url);
+        showToast("Link copied to clipboard!");
+      });
+    } else {
+      copyTextSafe(url);
+      showToast("Link copied — share it in any app!");
+    }
+    render();
+    return;
+  }
+  if (action === "share-repost") {
+    const u = getActiveUser();
+    const orig = store.posts.find((p) => p.id === target.dataset.postId);
+    if (!u || !orig) return;
+    orig.sharesCount = (orig.sharesCount || 0) + 1;
+    store.signalsByUser[u.id] = boostSignals(store.signalsByUser[u.id], orig, { fromShareOrComment: true });
+    const repost = {
+      id: makeId("post"),
+      creator: {
+        id: u.id,
+        fullName: u.fullName,
+        username: u.username,
+        isVerified: !!u.isVerified,
+        avatarRef: u.avatarRef || null
+      },
+      type: orig.type,
+      title: orig.title ? `Repost: ${orig.title}` : `Shared from ${orig.creator?.fullName || "Vibness"}`,
+      caption: orig.caption || "",
+      keywords: Array.isArray(orig.keywords) ? [...orig.keywords] : [],
+      hashtags: Array.isArray(orig.hashtags) ? [...orig.hashtags] : [],
+      durationText: orig.durationText || "",
+      mediaRef: orig.mediaRef || null,
+      audience: "PUBLIC",
+      createdAt: "Just now",
+      createdAtMillis: Date.now(),
+      likedByUserIds: [],
+      comments: [],
+      sharesCount: 0,
+      viewsCount: 1,
+      promotionInfo: null
+    };
+    store.posts.unshift(repost);
+    pushNotification(u.id, {
+      type: "SHARE",
+      title: "Reposted to Feed",
+      message: `You shared "${(orig.title || orig.caption).slice(0, 36)}" to your feed.`,
+      relatedPostId: repost.id
+    });
+    persist();
+    ui.modal = null;
+    ui.sharePostId = null;
+    showToast("Shared to your Vibness feed!");
     render();
     return;
   }
   if (action === "delete-post") {
     const id = target.dataset.postId;
+    ui.openMenuPostId = null;
     store.posts = store.posts.filter((p) => p.id !== id);
     if (ui.videoPlayerPostId === id) ui.modal = null;
     persist();
@@ -1224,6 +1411,7 @@ document.addEventListener("click", (e) => {
   if (action === "open-promote") {
     const post = store.posts.find((p) => p.id === target.dataset.postId);
     if (!post) return;
+    ui.openMenuPostId = null;
     ui.promotionDraft = { post, durationDays: 5, budgetBdt: 500, selectedMethod: null, submittedInfo: null };
     ui.modal = "PROMOTE";
     render();
@@ -1250,6 +1438,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "start-chat-direct") {
+    ui.openMenuPostId = null;
     startOrOpenChat(target.dataset.query);
     return;
   }
@@ -1481,7 +1670,8 @@ document.addEventListener("submit", async (e) => {
       coverBannerRef: null,
       createdAt: new Date().toISOString(),
       followersCount: 0,
-      followingCount: 0
+      followingCount: 0,
+      followingUserIds: []
     };
     newUser.isVerified = computeProfileCompletion(newUser).isComplete;
     store.users[uid] = newUser;
@@ -1656,6 +1846,7 @@ document.addEventListener("submit", async (e) => {
       hashtags,
       durationText: ui.createDraft.type === "REEL" || ui.createDraft.type === "LONG_VIDEO" ? durationText : "",
       mediaRef,
+      audience: ui.createDraft.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC",
       createdAt: "Just now",
       createdAtMillis: Date.now(),
       likedByUserIds: [],
@@ -1668,6 +1859,27 @@ document.addEventListener("submit", async (e) => {
     persist();
     ui.modal = null;
     showToast(`${CONTENT_TYPES.find((c) => c.id === post.type)?.label || "Post"} published!`);
+    render();
+    return;
+  }
+
+  if (type === "edit-post" && ui.editPostDraft) {
+    const u = getActiveUser();
+    const post = store.posts.find((p) => p.id === ui.editPostDraft.postId);
+    if (!u || !post || post.creator?.id !== u.id) return;
+    const title = String(fd.get("title") || "").trim();
+    const caption = String(fd.get("caption") || "").trim();
+    const keywords = parseKeywords(fd.get("keywords"));
+    const hashtags = parseHashtags(fd.get("hashtags"));
+    post.title = title;
+    post.caption = caption;
+    post.audience = ui.editPostDraft.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC";
+    post.keywords = keywords;
+    post.hashtags = hashtags;
+    persist();
+    ui.modal = null;
+    ui.editPostDraft = null;
+    showToast("Post updated!");
     render();
     return;
   }

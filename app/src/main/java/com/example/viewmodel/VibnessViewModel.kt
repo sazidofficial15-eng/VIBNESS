@@ -19,6 +19,7 @@ import com.example.model.MainTab
 import com.example.model.NotificationItem
 import com.example.model.NotificationType
 import com.example.model.PaymentMethod
+import com.example.model.PostAudience
 import com.example.model.PromotionDraft
 import com.example.model.PromotionInfo
 import com.example.model.RankedPost
@@ -66,6 +67,8 @@ data class VibnessUiState(
     val activeChatId: String? = null,
     val activeCall: ActiveCallSession? = null,
     val commentSheetPostId: String? = null,
+    val editPostTargetPostId: String? = null,
+    val shareSheetPostId: String? = null,
     val videoPlayerPostId: String? = null,
     val showCreatePostSheet: Boolean = false,
     val showCreateStoryModal: Boolean = false,
@@ -221,6 +224,12 @@ data class VibnessUiState(
 
     val commentTargetPost: VibnessPost?
         get() = posts.firstOrNull { it.id == commentSheetPostId }
+
+    val editTargetPost: VibnessPost?
+        get() = posts.firstOrNull { it.id == editPostTargetPostId }
+
+    val shareTargetPost: VibnessPost?
+        get() = posts.firstOrNull { it.id == shareSheetPostId }
 
     val videoPlayerPost: VibnessPost?
         get() = posts.firstOrNull { it.id == videoPlayerPostId }
@@ -1200,7 +1209,8 @@ class VibnessViewModel(
         keywordsRaw: String,
         hashtagsRaw: String,
         durationText: String,
-        mediaUriString: String?
+        mediaUriString: String?,
+        audience: PostAudience = PostAudience.PUBLIC
     ) {
         val user = _uiState.value.activeUser ?: return
         val cleanCaption = caption.trim()
@@ -1224,7 +1234,8 @@ class VibnessViewModel(
                 keywords = keywords,
                 hashtags = hashtags,
                 durationText = resolvedDuration,
-                mediaUriString = mediaUriString
+                mediaUriString = mediaUriString,
+                audience = audience
             )
             result.onSuccess {
                 _uiState.update {
@@ -1235,6 +1246,114 @@ class VibnessViewModel(
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(toastMessage = err.message ?: "Failed to publish post") }
+            }
+        }
+    }
+
+    fun openEditPost(postId: String) {
+        _uiState.update { it.copy(editPostTargetPostId = postId) }
+    }
+
+    fun closeEditPost() {
+        _uiState.update { it.copy(editPostTargetPostId = null) }
+    }
+
+    fun savePostEdits(
+        postId: String,
+        title: String,
+        caption: String,
+        keywordsRaw: String,
+        hashtagsRaw: String,
+        audience: PostAudience
+    ) {
+        val cleanTitle = title.trim()
+        val cleanCaption = caption.trim()
+        val keywords = RecommendationEngine.parseKeywords(keywordsRaw)
+        val hashtags = RecommendationEngine.parseHashtags(hashtagsRaw)
+        viewModelScope.launch {
+            repository.editPost(
+                postId = postId,
+                title = cleanTitle,
+                caption = cleanCaption,
+                keywords = keywords,
+                hashtags = hashtags,
+                audience = audience
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        editPostTargetPostId = null,
+                        toastMessage = "Post updated!"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Failed to update post") }
+            }
+        }
+    }
+
+    fun toggleFollow(targetUserId: String, targetName: String = "") {
+        val current = _uiState.value.activeUser ?: return
+        if (current.id == targetUserId) return
+        viewModelScope.launch {
+            repository.toggleFollow(current.id, targetUserId)
+                .onSuccess { nowFollowing ->
+                    val who = targetName.ifBlank { "creator" }
+                    _uiState.update {
+                        it.copy(
+                            toastMessage = if (nowFollowing) "Following $who" else "Unfollowed $who"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "Could not update follow status") }
+                }
+        }
+    }
+
+    fun openShareSheet(postId: String) {
+        _uiState.update { it.copy(shareSheetPostId = postId) }
+    }
+
+    fun closeShareSheet() {
+        _uiState.update { it.copy(shareSheetPostId = null) }
+    }
+
+    fun repostToFeed(post: VibnessPost) {
+        val user = _uiState.value.activeUser ?: return
+        val repostCaption = buildString {
+            append("Reposted from ${post.creator.fullName} (${post.creator.username})")
+            if (post.caption.isNotBlank()) {
+                append("\n\n")
+                append(post.caption)
+            }
+        }
+        viewModelScope.launch {
+            repository.sharePost(post.id, post.sharesCount)
+            repository.createPost(
+                user = user,
+                type = post.type,
+                title = post.title,
+                caption = repostCaption,
+                keywords = post.keywords,
+                hashtags = post.hashtags,
+                durationText = post.durationText,
+                mediaUriString = post.mediaUriString,
+                audience = PostAudience.PUBLIC
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        shareSheetPostId = null,
+                        toastMessage = "Shared to your Vibness feed!"
+                    )
+                }
+                pushNotification(
+                    type = NotificationType.SHARE,
+                    title = "Post Reposted",
+                    message = "Shared ${post.creator.fullName}'s post to your feed.",
+                    relatedPostId = post.id
+                )
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Could not repost") }
             }
         }
     }

@@ -67,9 +67,11 @@ import com.example.ui.components.ActiveCallOverlay
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.CreatePostModal
 import com.example.ui.components.CreateStoryModal
+import com.example.ui.components.EditPostModal
 import com.example.ui.components.EditProfileModal
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.PromotionFlowModal
+import com.example.ui.components.SharePostBottomSheet
 import com.example.ui.components.StoryViewerDialog
 import com.example.ui.components.VerificationPaymentModal
 import com.example.ui.components.VibnessLogoMark
@@ -320,6 +322,26 @@ fun VibnessRoot(
             )
         }
 
+        uiState.editTargetPost?.let { post ->
+            EditPostModal(
+                post = post,
+                onDismiss = viewModel::closeEditPost,
+                onSave = { title, caption, keywordsRaw, hashtagsRaw, audience ->
+                    viewModel.savePostEdits(post.id, title, caption, keywordsRaw, hashtagsRaw, audience)
+                }
+            )
+        }
+
+        uiState.shareTargetPost?.let { post ->
+            SharePostBottomSheet(
+                post = post,
+                onDismiss = viewModel::closeShareSheet,
+                onCopyLink = { viewModel.sharePost(post.id) },
+                onSystemShare = { viewModel.sharePost(post.id) },
+                onRepostToFeed = { viewModel.repostToFeed(post) }
+            )
+        }
+
         uiState.videoPlayerPost?.let { video ->
             VideoPlayerModal(
                 video = video,
@@ -442,7 +464,9 @@ private fun VibnessMainShell(
                                 onCopyUsername = { handle -> viewModel.showToast("Copied $handle") },
                                 onToggleLike = viewModel::toggleLike,
                                 onOpenComments = viewModel::openComments,
-                                onSharePost = viewModel::sharePost,
+                                onSharePost = viewModel::openShareSheet,
+                                onEditPost = viewModel::openEditPost,
+                                onToggleFollow = viewModel::toggleFollow,
                                 onDeletePost = viewModel::deletePost,
                                 onPromotePost = viewModel::openPromotionSetup,
                                 onOpenReelTab = { reelId ->
@@ -498,7 +522,8 @@ private fun VibnessMainShell(
                                 onLogoutClick = viewModel::logoutSession,
                                 onToggleLike = viewModel::toggleLike,
                                 onOpenComments = viewModel::openComments,
-                                onSharePost = viewModel::sharePost,
+                                onSharePost = viewModel::openShareSheet,
+                                onEditPost = viewModel::openEditPost,
                                 onDeletePost = viewModel::deletePost,
                                 onPromotePost = viewModel::openPromotionSetup,
                                 onOpenReelTab = { viewModel.selectTab(MainTab.REELS) },

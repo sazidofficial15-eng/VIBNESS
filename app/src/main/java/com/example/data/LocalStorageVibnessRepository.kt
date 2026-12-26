@@ -9,6 +9,7 @@ import com.example.model.CommentItem
 import com.example.model.ContentType
 import com.example.model.CreatorSummary
 import com.example.model.PaymentMethod
+import com.example.model.PostAudience
 import com.example.model.PromotionInfo
 import com.example.model.StoryItem
 import com.example.model.UserAccount
@@ -379,7 +380,8 @@ class LocalStorageVibnessRepository(
         keywords: List<String>,
         hashtags: List<String>,
         durationText: String,
-        mediaUriString: String?
+        mediaUriString: String?,
+        audience: PostAudience
     ): Result<Unit> {
         val persistedMedia = mediaUriString?.let {
             persistLocalMedia(it, "post_${type.name.lowercase()}")
@@ -402,12 +404,72 @@ class LocalStorageVibnessRepository(
             mediaUriString = persistedMedia,
             createdAt = nowFormatted(),
             createdAtMillis = System.currentTimeMillis(),
-            viewsCount = 1
+            viewsCount = 1,
+            audience = audience
         )
         val updated = listOf(post) + posts.value
         posts.value = updated
         savePosts(updated)
         return Result.success(Unit)
+    }
+
+    override suspend fun editPost(
+        postId: String,
+        title: String,
+        caption: String,
+        keywords: List<String>,
+        hashtags: List<String>,
+        audience: PostAudience
+    ): Result<Unit> {
+        val updated = posts.value.map { post ->
+            if (post.id == postId) {
+                post.copy(
+                    title = title,
+                    caption = caption,
+                    keywords = keywords,
+                    hashtags = hashtags,
+                    audience = audience
+                )
+            } else post
+        }
+        posts.value = updated
+        savePosts(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun toggleFollow(
+        currentUid: String,
+        targetUid: String
+    ): Result<Boolean> {
+        if (currentUid == targetUid) return Result.failure(IllegalArgumentException("Cannot follow yourself"))
+        val current = profiles.value[currentUid] ?: return Result.failure(IllegalStateException("User not found"))
+        val alreadyFollowing = current.followingUserIds.contains(targetUid)
+        val updatedFollowingIds = if (alreadyFollowing) {
+            current.followingUserIds - targetUid
+        } else {
+            (current.followingUserIds + targetUid).distinct()
+        }
+        val updatedFollowingCount = if (alreadyFollowing) {
+            (current.followingCount - 1).coerceAtLeast(0)
+        } else {
+            current.followingCount + 1
+        }
+        val updatedProfiles = profiles.value.toMutableMap()
+        updatedProfiles[currentUid] = current.copy(
+            followingUserIds = updatedFollowingIds,
+            followingCount = updatedFollowingCount
+        )
+        profiles.value[targetUid]?.let { target ->
+            val targetFollowers = if (alreadyFollowing) {
+                (target.followersCount - 1).coerceAtLeast(0)
+            } else {
+                target.followersCount + 1
+            }
+            updatedProfiles[targetUid] = target.copy(followersCount = targetFollowers)
+        }
+        profiles.value = updatedProfiles
+        saveUsers(updatedProfiles)
+        return Result.success(!alreadyFollowing)
     }
 
     override suspend fun createStory(
@@ -723,7 +785,8 @@ class LocalStorageVibnessRepository(
                     coverBannerUriString = u.optString("coverBannerUriString").ifBlank { null },
                     createdAt = u.optString("createdAt"),
                     followersCount = u.optInt("followersCount", 0),
-                    followingCount = u.optInt("followingCount", 0)
+                    followingCount = u.optInt("followingCount", 0),
+                    followingUserIds = jsonArrayToStrings(u.optJSONArray("followingUserIds"))
                 )
             }
             result
@@ -756,6 +819,7 @@ class LocalStorageVibnessRepository(
                     put("createdAt", u.createdAt)
                     put("followersCount", u.followersCount)
                     put("followingCount", u.followingCount)
+                    put("followingUserIds", JSONArray(u.followingUserIds))
                 }
             )
         }
@@ -828,7 +892,10 @@ class LocalStorageVibnessRepository(
                             comments = comments,
                             sharesCount = o.optInt("sharesCount", 0),
                             viewsCount = o.optInt("viewsCount", 0),
-                            promotionInfo = promo
+                            promotionInfo = promo,
+                            audience = runCatching {
+                                PostAudience.valueOf(o.optString("audience", PostAudience.PUBLIC.name))
+                            }.getOrDefault(PostAudience.PUBLIC)
                         )
                     )
                 }
@@ -863,6 +930,7 @@ class LocalStorageVibnessRepository(
                 put("likedByUserIds", JSONArray(post.likedByUserIds))
                 put("sharesCount", post.sharesCount)
                 put("viewsCount", post.viewsCount)
+                put("audience", post.audience.name)
                 val cmts = JSONArray()
                 post.comments.forEach { cm ->
                     cmts.put(

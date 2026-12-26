@@ -108,6 +108,7 @@ fun ProfileScreen(
     onToggleLike: (String) -> Unit,
     onOpenComments: (String) -> Unit,
     onSharePost: (String) -> Unit,
+    onEditPost: (String) -> Unit = {},
     onDeletePost: (String) -> Unit,
     onPromotePost: (VibnessPost) -> Unit,
     onOpenReelTab: () -> Unit,
@@ -634,6 +635,12 @@ fun ProfileScreen(
                             onLikeClick = { onToggleLike(item.id) },
                             onCommentClick = { onOpenComments(item.id) },
                             onShareClick = { onSharePost(item.id) },
+                            onEditClick = { onEditPost(item.id) },
+                            onCopyLinkClick = {
+                                val link = "https://sazidofficial15-eng.github.io/VIBNESS/#post-${item.id}"
+                                clipboardManager.setText(AnnotatedString(link))
+                                onCopyUsername("post link")
+                            },
                             onDeleteClick = { onDeletePost(item.id) },
                             onPromoteClick = { onPromotePost(item) },
                             onOpenInsights = onOpenAnalytics,

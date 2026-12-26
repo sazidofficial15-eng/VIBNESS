@@ -35,11 +35,16 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
+import android.content.Intent
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VideoFile
@@ -49,6 +54,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -77,7 +83,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -85,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.ContentType
+import com.example.model.PostAudience
 import com.example.model.PromotionInfo
 import com.example.model.UserAccount
 import com.example.model.VERIFIED_BADGE_FEE_BDT
@@ -497,11 +507,13 @@ fun CreatePostModal(
         keywordsRaw: String,
         hashtagsRaw: String,
         duration: String,
-        mediaUriString: String?
+        mediaUriString: String?,
+        audience: PostAudience
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedType by remember { mutableStateOf(initialType) }
+    var selectedAudience by remember { mutableStateOf(PostAudience.PUBLIC) }
     var title by remember { mutableStateOf("") }
     var caption by remember { mutableStateOf("") }
     var keywordsRaw by remember { mutableStateOf("") }
@@ -586,6 +598,41 @@ fun CreatePostModal(
                             labelColor = TextSecondary
                         ),
                         modifier = Modifier.testTag("create_type_${type.name.lowercase()}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Audience:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                PostAudience.entries.forEach { aud ->
+                    FilterChip(
+                        selected = selectedAudience == aud,
+                        onClick = { selectedAudience = aud },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (aud == PostAudience.PUBLIC) Icons.Filled.Public else Icons.Filled.Group,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(aud.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = IceBlueTint,
+                            selectedLabelColor = AuroraCyan,
+                            selectedLeadingIconColor = AuroraCyan,
+                            containerColor = SlateCard,
+                            labelColor = TextSecondary
+                        ),
+                        modifier = Modifier.testTag("create_audience_${aud.name.lowercase()}")
                     )
                 }
             }
@@ -818,7 +865,8 @@ fun CreatePostModal(
                         keywordsRaw,
                         hashtagsRaw,
                         duration,
-                        pickedMediaUri
+                        pickedMediaUri,
+                        selectedAudience
                     )
                 },
                 enabled = canPublish,
@@ -1319,6 +1367,354 @@ fun EditProfileModal(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditPostModal(
+    post: VibnessPost,
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        caption: String,
+        keywordsRaw: String,
+        hashtagsRaw: String,
+        audience: PostAudience
+    ) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var title by remember(post.id) { mutableStateOf(post.title) }
+    var caption by remember(post.id) { mutableStateOf(post.caption) }
+    var keywordsRaw by remember(post.id) { mutableStateOf(post.keywords.joinToString(", ")) }
+    var hashtagsRaw by remember(post.id) { mutableStateOf(post.hashtags.joinToString(" ")) }
+    var audience by remember(post.id) { mutableStateOf(post.audience) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SlateSurface,
+        contentColor = TextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("edit_post_modal"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Edit Post",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close edit post", tint = TextSecondary)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Audience:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                PostAudience.entries.forEach { aud ->
+                    FilterChip(
+                        selected = audience == aud,
+                        onClick = { audience = aud },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (aud == PostAudience.PUBLIC) Icons.Filled.Public else Icons.Filled.Group,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(aud.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = IceBlueTint,
+                            selectedLabelColor = AuroraCyan,
+                            selectedLeadingIconColor = AuroraCyan,
+                            containerColor = SlateCard,
+                            labelColor = TextSecondary
+                        ),
+                        modifier = Modifier.testTag("edit_audience_${aud.name.lowercase()}")
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Title (Optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateCard,
+                    unfocusedContainerColor = SlateCard,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_post_title_input")
+            )
+
+            OutlinedTextField(
+                value = caption,
+                onValueChange = { caption = it },
+                label = { Text("Post Text / Caption") },
+                minLines = 3,
+                maxLines = 6,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateCard,
+                    unfocusedContainerColor = SlateCard,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_post_caption_input")
+            )
+
+            OutlinedTextField(
+                value = keywordsRaw,
+                onValueChange = { keywordsRaw = it },
+                label = { Text("Keywords (comma-separated)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = OceanCobalt,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateCard,
+                    unfocusedContainerColor = SlateCard,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_post_keywords_input")
+            )
+
+            OutlinedTextField(
+                value = hashtagsRaw,
+                onValueChange = { hashtagsRaw = it },
+                label = { Text("Hashtags") },
+                leadingIcon = { Icon(Icons.Filled.Tag, contentDescription = null, tint = OceanCobalt) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = OceanCobalt,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateCard,
+                    unfocusedContainerColor = SlateCard,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_post_hashtags_input")
+            )
+
+            val canSave = caption.isNotBlank() || title.isNotBlank() || post.mediaUriString != null
+            Button(
+                onClick = { onSave(title, caption, keywordsRaw, hashtagsRaw, audience) },
+                enabled = canSave,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AuroraCyan,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("save_edit_post_button")
+            ) {
+                Text("Save Changes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SharePostBottomSheet(
+    post: VibnessPost,
+    onDismiss: () -> Unit,
+    onCopyLink: () -> Unit,
+    onSystemShare: () -> Unit,
+    onRepostToFeed: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val shareLink = "https://sazidofficial15-eng.github.io/VIBNESS/#post-${post.id}"
+    val shareText = buildString {
+        append(post.creator.fullName)
+        if (post.title.isNotBlank()) append(" — ${post.title}")
+        if (post.caption.isNotBlank()) append("\n${post.caption}")
+        append("\n\n$shareLink")
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SlateSurface,
+        contentColor = TextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("share_post_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Share Post",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close share sheet", tint = TextSecondary)
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SlateElevated,
+                border = BorderStroke(1.dp, SlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = post.creator.fullName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (post.creator.isVerified) VerifiedBadge(size = 14.dp)
+                    }
+                    Text(
+                        text = post.caption.ifBlank { post.title.ifBlank { post.type.label } },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = SlateBorder)
+
+            ShareOptionRow(
+                icon = Icons.Filled.Repeat,
+                title = "Share to Vibness Feed",
+                subtitle = "Repost this to your profile and home feed",
+                tag = "share_option_repost",
+                onClick = onRepostToFeed
+            )
+
+            ShareOptionRow(
+                icon = Icons.Filled.ContentCopy,
+                title = "Copy Link",
+                subtitle = "Copy direct link to clipboard",
+                tag = "share_option_copy_link",
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(shareLink))
+                    onCopyLink()
+                    onDismiss()
+                }
+            )
+
+            ShareOptionRow(
+                icon = Icons.Filled.Share,
+                title = "Share via Apps",
+                subtitle = "Send to Messenger, WhatsApp, or other apps",
+                tag = "share_option_system",
+                onClick = {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Share VIBNESS post"))
+                    }
+                    onSystemShare()
+                    onDismiss()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShareOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = SlateCard,
+        border = BorderStroke(1.dp, SlateBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(IceBlueTint),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = AuroraCyan, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
         }
     }

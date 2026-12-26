@@ -35,19 +35,29 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.HowToReg
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +66,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,12 +87,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ContentType
 import com.example.model.FeedSortMode
+import com.example.model.PostAudience
 import com.example.model.RankedPost
 import com.example.model.StoryItem
 import com.example.model.UserAccount
 import com.example.model.VIBNESS_APK_DOWNLOAD_URL
 import com.example.model.VibnessPost
 import com.example.model.formatCompactCount
+import com.example.model.formatRelativeTime
 import com.example.ui.components.CreatorAvatar
 import com.example.ui.components.PostMediaBlock
 import com.example.ui.components.PromotedBadge
@@ -124,6 +141,8 @@ fun HomeFeedScreen(
     onToggleLike: (String) -> Unit,
     onOpenComments: (String) -> Unit,
     onSharePost: (String) -> Unit,
+    onEditPost: (String) -> Unit = {},
+    onToggleFollow: (targetUserId: String, targetName: String) -> Unit = { _, _ -> },
     onDeletePost: (String) -> Unit,
     onPromotePost: (VibnessPost) -> Unit,
     onOpenReelTab: (String) -> Unit,
@@ -540,6 +559,7 @@ fun HomeFeedScreen(
                         VibnessFeedCard(
                             post = post,
                             currentUserId = currentUser.id,
+                            isFollowingCreator = currentUser.followingUserIds.contains(post.creator.id),
                             recommendationReason = ranked.reasonLabel,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -548,6 +568,14 @@ fun HomeFeedScreen(
                             onLikeClick = { onToggleLike(post.id) },
                             onCommentClick = { onOpenComments(post.id) },
                             onShareClick = { onSharePost(post.id) },
+                            onEditClick = { onEditPost(post.id) },
+                            onToggleFollowClick = { onToggleFollow(post.creator.id, post.creator.fullName) },
+                            onMessageCreatorClick = { onMessageUserClick(post.creator.username) },
+                            onCopyLinkClick = {
+                                val link = "https://sazidofficial15-eng.github.io/VIBNESS/#post-${post.id}"
+                                clipboardManager.setText(AnnotatedString(link))
+                                onCopyUsername("post link")
+                            },
                             onDeleteClick = { onDeletePost(post.id) },
                             onPromoteClick = { onPromotePost(post) },
                             onOpenInsights = onOpenAnalytics,
@@ -647,11 +675,16 @@ fun VibnessFeedCard(
     post: VibnessPost,
     currentUserId: String,
     modifier: Modifier = Modifier,
+    isFollowingCreator: Boolean = false,
     recommendationReason: String? = null,
     onTapTag: (String) -> Unit = {},
     onLikeClick: () -> Unit,
     onCommentClick: () -> Unit,
     onShareClick: () -> Unit,
+    onEditClick: () -> Unit = {},
+    onToggleFollowClick: () -> Unit = {},
+    onMessageCreatorClick: () -> Unit = {},
+    onCopyLinkClick: () -> Unit = {},
     onDeleteClick: () -> Unit,
     onPromoteClick: () -> Unit,
     onOpenInsights: (() -> Unit)? = null,
@@ -659,75 +692,70 @@ fun VibnessFeedCard(
 ) {
     val isLiked = post.isLikedBy(currentUserId)
     val isOwner = post.creator.id == currentUserId
+    var menuExpanded by remember { mutableStateOf(false) }
+    val relativeTime = remember(post.createdAtMillis, post.createdAt) {
+        formatRelativeTime(post.createdAtMillis, post.createdAt)
+    }
 
     Surface(
         modifier = modifier.testTag("feed_card_${post.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         color = SlateCard,
+        shadowElevation = 1.dp,
         border = BorderStroke(
             width = if (post.isPromoted) 1.3.dp else 1.dp,
             color = if (post.isPromoted) OceanCobalt.copy(alpha = 0.65f) else SlateBorder
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Recommendation / Engagement Indicator Bar
+            // Optional Recommendation chip row (compact Facebook-style context line)
             if (!recommendationReason.isNullOrBlank()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = OceanCobalt.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, OceanCobalt.copy(alpha = 0.35f)),
-                        modifier = Modifier.testTag("rank_reason_${post.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = null,
-                                tint = OceanCobalt,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = recommendationReason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OceanCobalt,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.testTag("rank_reason_${post.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Visibility,
-                            contentDescription = "Views",
+                            imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                            contentDescription = null,
                             tint = OceanCobalt,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "${formatCompactCount(post.viewsCount)} views",
+                            text = recommendationReason,
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
+                            color = OceanCobalt,
                             fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (post.isPromoted) {
+                        Text(
+                            text = "Sponsored",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AuroraCyan,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
+            // 1-5: Facebook-style Post Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CreatorAvatar(
@@ -739,92 +767,202 @@ fun VibnessFeedCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = post.creator.fullName,
                             style = MaterialTheme.typography.titleSmall,
                             color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        // Strict rule: Blue Verified Badge ONLY for genuinely verified accounts
                         if (post.creator.isVerified) {
                             VerifiedBadge(size = 15.dp)
                         }
                     }
-                    Text(
-                        text = "${post.creator.username} • ${post.createdAt}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = relativeTime,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Icon(
+                            imageVector = if (post.audience == PostAudience.PUBLIC) {
+                                Icons.Filled.Public
+                            } else {
+                                Icons.Filled.Group
+                            },
+                            contentDescription = post.audience.label,
+                            tint = TextMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = post.audience.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
                 }
 
-                val typeColor = when (post.type) {
-                    ContentType.PHOTO -> AuroraCyan
-                    ContentType.TEXT -> MintTeal
-                    ContentType.REEL -> CoralAccent
-                    ContentType.LONG_VIDEO -> OceanCobalt
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = typeColor.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = post.type.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = typeColor,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-
-                if (isOwner) {
-                    IconButton(
-                        onClick = onDeleteClick,
+                // Inline Follow / Following pill ONLY for other people's posts
+                if (!isOwner) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isFollowingCreator) SlateElevated else IceBlueTint,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isFollowingCreator) SlateBorder else AuroraCyan.copy(alpha = 0.45f)
+                        ),
                         modifier = Modifier
-                            .size(34.dp)
-                            .testTag("delete_post_${post.id}")
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onToggleFollowClick)
+                            .testTag("follow_button_${post.id}")
+                    ) {
+                        Text(
+                            text = if (isFollowingCreator) "Following" else "Follow",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isFollowingCreator) TextSecondary else AuroraCyan,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                // Top-right 3-dot Menu (48.dp touch target)
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("post_menu_${post.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = "Delete post",
-                            tint = RoseError.copy(alpha = 0.85f),
-                            modifier = Modifier.size(19.dp)
+                            imageVector = Icons.Filled.MoreHoriz,
+                            contentDescription = "Post options",
+                            tint = TextSecondary
                         )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        if (isOwner) {
+                            DropdownMenuItem(
+                                text = { Text("Edit Post") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = AuroraCyan) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEditClick()
+                                },
+                                modifier = Modifier.testTag("menu_edit_post_${post.id}")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete Post", color = RoseError) },
+                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = RoseError) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDeleteClick()
+                                },
+                                modifier = Modifier.testTag("delete_post_${post.id}")
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(if (isFollowingCreator) "Unfollow" else "Follow") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isFollowingCreator) Icons.Filled.HowToReg else Icons.Filled.PersonAdd,
+                                        contentDescription = null,
+                                        tint = AuroraCyan
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleFollowClick()
+                                },
+                                modifier = Modifier.testTag("menu_follow_${post.id}")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Message ${post.creator.fullName.split(" ").firstOrNull() ?: "Creator"}") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, tint = OceanCobalt) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMessageCreatorClick()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(if (post.isPromoted) "Promoted (View Boost)" else "Promote / Boost Post") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Bolt,
+                                    contentDescription = null,
+                                    tint = if (post.isPromoted) EmeraldSuccess else OceanCobalt
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onPromoteClick()
+                            },
+                            modifier = Modifier.testTag("promote_button_${post.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy Post Link") },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = TextSecondary) },
+                            onClick = {
+                                menuExpanded = false
+                                onCopyLinkClick()
+                            }
+                        )
+                        if (isOwner && onOpenInsights != null) {
+                            DropdownMenuItem(
+                                text = { Text("View Post Insights") },
+                                leadingIcon = { Icon(Icons.Filled.BarChart, contentDescription = null, tint = AuroraCyan) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenInsights()
+                                },
+                                modifier = Modifier.testTag("post_insights_${post.id}")
+                            )
+                        }
                     }
                 }
             }
 
             if (post.isPromoted && post.promotionInfo != null) {
-                PromotedBadge(promotionInfo = post.promotionInfo)
+                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                    PromotedBadge(promotionInfo = post.promotionInfo)
+                }
             }
 
+            // 6: Post Text / Media Body
             if (post.title.isNotBlank()) {
                 Text(
                     text = post.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp)
                 )
             }
 
             if (post.type == ContentType.TEXT && post.mediaUriString == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(SlateElevated, SlateSurface)
-                            )
-                        )
-                        .border(1.dp, AuroraCyan.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                        .padding(16.dp)
-                ) {
+                if (post.caption.isNotBlank()) {
                     Text(
                         text = post.caption,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 2.dp)
                     )
                 }
             } else {
@@ -832,26 +970,31 @@ fun VibnessFeedCard(
                     Text(
                         text = post.caption,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = TextPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp)
                     )
                 }
-                PostMediaBlock(
-                    post = post,
-                    height = if (post.type == ContentType.REEL) 260.dp else 210.dp,
-                    onClick = onMediaClick
-                )
+                Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+                    PostMediaBlock(
+                        post = post,
+                        height = if (post.type == ContentType.REEL) 300.dp else 240.dp,
+                        onClick = onMediaClick
+                    )
+                }
             }
 
             if (post.hashtags.isNotEmpty() || post.keywords.isNotEmpty()) {
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     post.hashtags.forEach { tag ->
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = AuroraCyan.copy(alpha = 0.14f),
+                            color = IceBlueTint,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { onTapTag(tag) }
@@ -885,170 +1028,171 @@ fun VibnessFeedCard(
                 }
             }
 
-            // Immediate Post Metrics Strip (always visible right after publishing)
+            // Reaction / Stats Summary Row (Facebook-style)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SlateElevated.copy(alpha = 0.68f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(AuroraCyan),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Visibility,
-                            contentDescription = "Views",
-                            tint = OceanCobalt,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${formatCompactCount(post.viewsCount)} views",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold
+                            imageVector = Icons.Filled.ThumbUp,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
                         )
                     }
                     Text(
-                        text = "• ${formatCompactCount(post.likesCount)} likes • ${post.comments.size} comments",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
+                        text = formatCompactCount(post.likesCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("like_count_${post.id}")
                     )
                 }
 
-                if (isOwner && onOpenInsights != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${post.comments.size} ${if (post.comments.size == 1) "comment" else "comments"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        modifier = Modifier.clickable(onClick = onCommentClick)
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = "${formatCompactCount(post.sharesCount)} ${if (post.sharesCount == 1) "share" else "shares"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        modifier = Modifier.clickable(onClick = onShareClick)
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenInsights)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                            .testTag("post_insights_${post.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.BarChart,
-                            contentDescription = "Post Insights",
-                            tint = AuroraCyan,
-                            modifier = Modifier.size(14.dp)
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = "Views",
+                            tint = TextMuted,
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Insights",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AuroraCyan,
-                            fontWeight = FontWeight.Bold
+                            text = formatCompactCount(post.viewsCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
                         )
                     }
                 }
             }
 
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                thickness = 1.dp,
+                color = SlateBorder
+            )
+
+            // 7: Equal-width Facebook-style Like / Comment / Share Action Bar (48.dp height)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onLikeClick)
+                        .testTag("like_button_${post.id}"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onLikeClick)
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .testTag("like_button_${post.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Like",
-                            tint = if (isLiked) CoralAccent else TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = formatCompactCount(post.likesCount),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isLiked) CoralAccent else TextSecondary
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onCommentClick)
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .testTag("comment_button_${post.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = "Comments",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Text(
-                            text = "${post.comments.size}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onShareClick)
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .testTag("share_button_${post.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Share,
-                            contentDescription = "Share",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Text(
-                            text = formatCompactCount(post.sharesCount),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onPromoteClick,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (post.isPromoted) EmeraldSuccess.copy(alpha = 0.7f) else OceanCobalt.copy(alpha = 0.75f)
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (post.isPromoted) EmeraldSuccess.copy(alpha = 0.10f) else SlateElevated.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier.testTag("promote_button_${post.id}")
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = if (post.isPromoted) EmeraldSuccess else OceanCobalt,
-                        modifier = Modifier.size(15.dp)
+                        imageVector = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                        contentDescription = if (isLiked) "Unlike" else "Like",
+                        tint = if (isLiked) AuroraCyan else TextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (post.isPromoted) "Promoted" else "Promote Post",
+                        text = "Like",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (post.isPromoted) EmeraldSuccess else OceanCobalt
+                        color = if (isLiked) AuroraCyan else TextSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onCommentClick)
+                        .testTag("comment_button_${post.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = "Comment",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Comment",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onShareClick)
+                        .testTag("share_button_${post.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Share",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

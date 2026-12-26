@@ -97,6 +97,23 @@ function avatarHtml(fullName, avatarRef, size = 42) {
   </span>`;
 }
 
+export function formatRelativeTime(createdAtMillis, fallback = "Just now") {
+  const ts = Number(createdAtMillis || 0);
+  if (!Number.isFinite(ts) || ts <= 0) return fallback || "Just now";
+  const diffSec = Math.floor((Date.now() - ts) / 1000);
+  if (diffSec < 0 || diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return diffMin === 1 ? "1 min ago" : `${diffMin} mins ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return diffHr === 1 ? "1 hour ago" : `${diffHr} hours ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 30) return diffDays === 1 ? "1 day ago" : `${diffDays} days ago`;
+  const diffMonths = Math.floor(diffDays / 30);
+  if (diffMonths < 12) return diffMonths === 1 ? "1 month ago" : `${diffMonths} months ago`;
+  const diffYears = Math.floor(diffMonths / 12);
+  return diffYears === 1 ? "1 year ago" : `${diffYears} years ago`;
+}
+
 function verifiedBadgeHtml(size = 16) {
   return `<span class="verified-badge" title="Verified">${icon("verified", size, "#1877F2")}</span>`;
 }
@@ -461,9 +478,12 @@ export function renderStoriesStrip(stories, activeUser) {
   `;
 }
 
-export function renderFeedCard(post, currentUserId, reasonLabel = null) {
+export function renderFeedCard(post, currentUser, reasonLabel = null, openMenuPostId = null) {
+  const currentUserId = typeof currentUser === "string" ? currentUser : currentUser?.id;
+  const followingIds = Array.isArray(currentUser?.followingUserIds) ? currentUser.followingUserIds : [];
   const isLiked = (post.likedByUserIds || []).includes(currentUserId);
-  const isOwner = post.creator?.id === currentUserId;
+  const isOwner = !!currentUserId && post.creator?.id === currentUserId;
+  const isFollowing = !!post.creator?.id && followingIds.includes(post.creator.id);
   const typeObj = CONTENT_TYPES.find((t) => t.id === post.type) || CONTENT_TYPES[1];
   const mediaSrc = resolveMediaSrc(post.mediaRef);
   const isVideoType = post.type === "REEL" || post.type === "LONG_VIDEO";
@@ -471,9 +491,13 @@ export function renderFeedCard(post, currentUserId, reasonLabel = null) {
   const likes = (post.likedByUserIds || []).length;
   const comments = (post.comments || []).length;
   const shares = post.sharesCount || 0;
+  const audience = post.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC";
+  const audienceLabel = audience === "FRIENDS" ? "Friends" : "Public";
+  const relTime = formatRelativeTime(post.createdAtMillis, post.createdAt);
+  const isMenuOpen = openMenuPostId === post.id;
 
   return `
-    <article class="feed-card ${post.promotionInfo ? "promoted" : ""}">
+    <article class="feed-card fb-feed-card ${post.promotionInfo ? "promoted" : ""}" data-post-id="${esc(post.id)}">
       ${reasonLabel ? `
         <div class="rank-bar">
           <span class="rank-pill">${icon("trending", 12, "#0A66C2")} <span>${esc(reasonLabel)}</span></span>
@@ -481,21 +505,81 @@ export function renderFeedCard(post, currentUserId, reasonLabel = null) {
         </div>
       ` : ""}
 
-      <div class="post-header">
-        ${avatarHtml(post.creator.fullName, post.creator.avatarRef, 42)}
+      <div class="fb-post-header">
+        ${avatarHtml(post.creator?.fullName || "Creator", post.creator?.avatarRef, 44)}
         <div class="post-author-meta">
           <div class="post-author-name">
-            <span>${esc(post.creator.fullName)}</span>
-            ${post.creator.isVerified ? verifiedBadgeHtml(15) : ""}
+            <span>${esc(post.creator?.fullName || "Creator")}</span>
+            ${post.creator?.isVerified === true ? verifiedBadgeHtml(15) : ""}
           </div>
-          <div class="post-sub-meta">${esc(post.creator.username)} • ${esc(post.createdAt)}</div>
+          <div class="fb-author-meta-line">
+            <span>${esc(relTime)}</span>
+            <span aria-hidden="true">•</span>
+            <span class="fb-audience-inline" title="${audienceLabel}">
+              ${icon(audience === "FRIENDS" ? "group" : "globe", 12, "#65676B")}
+              <span>${audienceLabel}</span>
+            </span>
+          </div>
         </div>
-        <span class="type-badge" style="background:${typeObj.badgeBg};color:${typeObj.badgeColor};">${esc(typeObj.label)}</span>
-        ${isOwner ? `
-          <button class="icon-circle-btn" style="width:36px;height:36px;border:none;background:transparent;" data-action="delete-post" data-post-id="${esc(post.id)}" aria-label="Delete post">
-            ${icon("trash", 18, "#E41E3F")}
+
+        ${!isOwner && post.creator?.id ? `
+          <button type="button" class="follow-pill-btn ${isFollowing ? "following" : ""}" data-action="toggle-follow" data-user-id="${esc(post.creator.id)}" data-testid="follow-btn-${esc(post.id)}">
+            ${icon(isFollowing ? "personCheck" : "personAdd", 15, isFollowing ? "#050505" : "#1877F2")}
+            <span>${isFollowing ? "Following" : "Follow"}</span>
           </button>
         ` : ""}
+
+        <div class="post-menu-wrap">
+          <button type="button" class="post-menu-trigger" data-action="toggle-post-menu" data-post-id="${esc(post.id)}" aria-label="Post options" aria-expanded="${isMenuOpen}" data-testid="post-menu-btn-${esc(post.id)}">
+            ${icon("moreHoriz", 22, "#65676B")}
+          </button>
+          ${isMenuOpen ? `
+            <div class="post-dropdown-menu" role="menu" data-testid="post-menu-${esc(post.id)}">
+              ${isOwner ? `
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="open-edit-post" data-post-id="${esc(post.id)}">
+                  ${icon("edit", 18, "#050505")}
+                  <span>Edit Post</span>
+                </button>
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="open-analytics">
+                  ${icon("barChart", 18, "#1877F2")}
+                  <span>View Post Insights</span>
+                </button>
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="open-promote" data-post-id="${esc(post.id)}">
+                  ${icon("bolt", 18, post.promotionInfo ? "#2D8A1A" : "#1877F2")}
+                  <span>${post.promotionInfo ? "Promoted • View" : "Promote / Boost Post"}</span>
+                </button>
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="copy-post-link" data-post-id="${esc(post.id)}">
+                  ${icon("link", 18, "#050505")}
+                  <span>Copy Post Link</span>
+                </button>
+                <hr class="post-divider" style="margin:3px 6px;" />
+                <button type="button" class="post-dropdown-item danger" role="menuitem" data-action="delete-post" data-post-id="${esc(post.id)}">
+                  ${icon("trash", 18, "#E41E3F")}
+                  <span>Delete Post</span>
+                </button>
+              ` : `
+                ${post.creator?.id ? `
+                  <button type="button" class="post-dropdown-item" role="menuitem" data-action="toggle-follow" data-user-id="${esc(post.creator.id)}">
+                    ${icon(isFollowing ? "personCheck" : "personAdd", 18, "#1877F2")}
+                    <span>${isFollowing ? "Unfollow" : "Follow"} ${esc((post.creator.fullName || "Creator").split(" ")[0])}</span>
+                  </button>
+                ` : ""}
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="start-chat-direct" data-query="${esc(post.creator?.username || "")}">
+                  ${icon("messages", 18, "#050505")}
+                  <span>Message Creator</span>
+                </button>
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="open-promote" data-post-id="${esc(post.id)}">
+                  ${icon("bolt", 18, "#1877F2")}
+                  <span>Promote / Boost Post</span>
+                </button>
+                <button type="button" class="post-dropdown-item" role="menuitem" data-action="copy-post-link" data-post-id="${esc(post.id)}">
+                  ${icon("link", 18, "#050505")}
+                  <span>Copy Post Link</span>
+                </button>
+              `}
+            </div>
+          ` : ""}
+        </div>
       </div>
 
       ${post.promotionInfo ? promotedBadgeHtml(post.promotionInfo) : ""}
@@ -503,7 +587,7 @@ export function renderFeedCard(post, currentUserId, reasonLabel = null) {
       ${post.title ? `<h3 class="post-title">${esc(post.title)}</h3>` : ""}
 
       ${post.type === "TEXT" && !mediaSrc
-        ? `<div class="text-post-box">${esc(post.caption)}</div>`
+        ? `<div class="fb-post-body-text">${esc(post.caption)}</div>`
         : `
           ${post.caption ? `<p class="post-caption">${esc(post.caption)}</p>` : ""}
           ${(mediaSrc || isVideoType) ? `
@@ -521,45 +605,37 @@ export function renderFeedCard(post, currentUserId, reasonLabel = null) {
 
       ${((post.hashtags || []).length || (post.keywords || []).length) ? `
         <div class="tags-row">
-          ${(post.hashtags || []).map((tag) => `<button class="tag-chip hash" data-action="tap-tag" data-tag="${esc(tag)}">${esc(tag)}</button>`).join("")}
-          ${(post.keywords || []).map((kw) => `<button class="tag-chip kw" data-action="tap-tag" data-tag="${esc(kw)}">${esc(kw)}</button>`).join("")}
+          ${(post.hashtags || []).map((tag) => `<button type="button" class="tag-chip hash" data-action="tap-tag" data-tag="${esc(tag)}">${esc(tag)}</button>`).join("")}
+          ${(post.keywords || []).map((kw) => `<button type="button" class="tag-chip kw" data-action="tap-tag" data-tag="${esc(kw)}">${esc(kw)}</button>`).join("")}
         </div>
       ` : ""}
 
-      <div class="post-metrics-strip">
-        <div class="post-metrics-values">
-          <span>${icon("eye", 13, "#1877F2")} ${formatCompactCount(views)} views</span>
-          <span>• ${formatCompactCount(likes)} likes</span>
-          <span>• ${formatCompactCount(comments)} comments</span>
-          <span>• ${formatCompactCount(shares)} shares</span>
+      <div class="fb-post-stats-row">
+        <div class="fb-stats-left">
+          <span class="like-circle-badge">${icon("thumbUp", 11, "#FFFFFF")}</span>
+          <span>${formatCompactCount(likes)}</span>
         </div>
-        ${isOwner ? `
-          <button class="insights-mini-btn" data-action="open-analytics" data-testid="post-insights-btn">
-            ${icon("barChart", 13, "#1877F2")}
-            <span>Insights</span>
-          </button>
-        ` : ""}
+        <div class="fb-stats-right">
+          <button type="button" class="post-stats-link-btn" data-action="open-comments" data-post-id="${esc(post.id)}">${formatCompactCount(comments)} ${comments === 1 ? "comment" : "comments"}</button>
+          <span>• ${formatCompactCount(shares)} ${shares === 1 ? "share" : "shares"}</span>
+          <span>• ${formatCompactCount(views)} views</span>
+        </div>
       </div>
 
-      <div class="post-actions-row">
-        <div class="post-engagement-btns">
-          <button class="engage-btn ${isLiked ? "liked" : ""}" data-action="toggle-like" data-post-id="${esc(post.id)}">
-            ${icon(isLiked ? "heartFilled" : "heart", 19, isLiked ? "#FA383E" : "#4B4F56")}
-            <span>${formatCompactCount(likes)}</span>
-          </button>
-          <button class="engage-btn" data-action="open-comments" data-post-id="${esc(post.id)}">
-            ${icon("comment", 18, "#4B4F56")}
-            <span>${comments}</span>
-          </button>
-          <button class="engage-btn" data-action="share-post" data-post-id="${esc(post.id)}">
-            ${icon("share", 18, "#4B4F56")}
-            <span>${formatCompactCount(shares)}</span>
-          </button>
-        </div>
+      <hr class="post-divider" />
 
-        <button class="promote-btn ${post.promotionInfo ? "promoted" : ""}" data-action="open-promote" data-post-id="${esc(post.id)}">
-          ${icon("bolt", 15, post.promotionInfo ? "#2D8A1A" : "#1877F2")}
-          <span>${post.promotionInfo ? "Promoted" : "Boost"}</span>
+      <div class="fb-actions-bar" role="group" aria-label="Post actions">
+        <button type="button" class="fb-action-btn ${isLiked ? "active" : ""}" data-action="toggle-like" data-post-id="${esc(post.id)}" data-testid="like-btn-${esc(post.id)}">
+          ${icon(isLiked ? "thumbUp" : "thumbUpOutline", 19, isLiked ? "#1877F2" : "#65676B")}
+          <span>Like</span>
+        </button>
+        <button type="button" class="fb-action-btn" data-action="open-comments" data-post-id="${esc(post.id)}" data-testid="comment-btn-${esc(post.id)}">
+          ${icon("comment", 18, "#65676B")}
+          <span>Comment</span>
+        </button>
+        <button type="button" class="fb-action-btn" data-action="open-share-sheet" data-post-id="${esc(post.id)}" data-testid="share-btn-${esc(post.id)}">
+          ${icon("share", 18, "#65676B")}
+          <span>Share</span>
         </button>
       </div>
     </article>
@@ -712,7 +788,7 @@ function renderHomeScreen(store, ui, activeUser) {
             ui.searchQuery ? "Clear Search" : "Create First Post",
             ui.searchQuery ? "clear-search" : "open-create-post"
           )
-        : `<div class="feed-list">${ranked.map((r) => renderFeedCard(r.post, activeUser.id, r.reasonLabel)).join("")}</div>`
+        : `<div class="feed-list">${ranked.map((r) => renderFeedCard(r.post, activeUser, r.reasonLabel, ui.openMenuPostId)).join("")}</div>`
       }
     </div>
   `;
@@ -1296,7 +1372,7 @@ function renderProfileScreen(store, ui, activeUser) {
             </div>`
           : `<div class="feed-list">
               ${displayed.map((item) => {
-                if (ui.profileTab === 0) return renderFeedCard(item, activeUser.id, null);
+                if (ui.profileTab === 0) return renderFeedCard(item, activeUser, null, ui.openMenuPostId);
                 if (ui.profileTab === 1) {
                   return `
                     <article class="feed-card" style="flex-direction:row;align-items:center;gap:12px;cursor:pointer;" data-action="select-tab" data-tab="REELS">
@@ -1763,6 +1839,17 @@ export function renderModal(store, ui, activeUser) {
                 <div class="input-wrap"><input id="cp-duration" name="duration" type="text" value="${esc(ui.createDraft.duration)}" /></div>
               </div>
             ` : ""}
+            <div class="field-group">
+              <span class="field-label">Audience</span>
+              <div class="audience-chip-row" role="radiogroup" aria-label="Post audience">
+                <button type="button" class="audience-chip ${(ui.createDraft.audience || "PUBLIC") === "PUBLIC" ? "active" : ""}" data-action="set-create-audience" data-audience="PUBLIC">
+                  ${icon("globe", 16, "currentColor")} <span>Public</span>
+                </button>
+                <button type="button" class="audience-chip ${ui.createDraft.audience === "FRIENDS" ? "active" : ""}" data-action="set-create-audience" data-audience="FRIENDS">
+                  ${icon("group", 16, "currentColor")} <span>Friends</span>
+                </button>
+              </div>
+            </div>
             <button type="submit" class="btn-primary-crimson">Publish ${esc(CONTENT_TYPES.find((c) => c.id === t)?.label || "Post")}</button>
           </form>
         </div>
@@ -1930,6 +2017,98 @@ export function renderModal(store, ui, activeUser) {
             <div class="input-wrap" style="flex:1;"><input id="comment-draft-input" name="comment" type="text" placeholder="Add a comment..." required /></div>
             <button type="submit" class="btn-primary-crimson" style="min-height:50px;padding:0 16px;">${icon("send", 18, "#FFFFFF")}</button>
           </form>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ui.modal === "EDIT_POST" && ui.editPostDraft) {
+    const d = ui.editPostDraft;
+    const aud = d.audience === "FRIENDS" ? "FRIENDS" : "PUBLIC";
+    return `
+      <div class="modal-backdrop" data-action="close-modal-backdrop">
+        <div class="modal-sheet" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2>Edit Post</h2>
+            <button class="icon-circle-btn" style="width:36px;height:36px;" data-action="close-modal" aria-label="Close edit post">${icon("close", 18, "#65676B")}</button>
+          </div>
+          <form class="auth-form" data-form="edit-post">
+            <div class="field-group">
+              <label class="field-label" for="epost-title">Title / Headline (Optional)</label>
+              <div class="input-wrap"><input id="epost-title" name="title" type="text" placeholder="Add a title..." value="${esc(d.title || "")}" /></div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="epost-caption">Caption</label>
+              <div class="input-wrap"><textarea id="epost-caption" name="caption" placeholder="Update your post...">${esc(d.caption || "")}</textarea></div>
+            </div>
+            <div class="field-group">
+              <span class="field-label">Audience</span>
+              <div class="audience-chip-row" role="radiogroup" aria-label="Post audience">
+                <button type="button" class="audience-chip ${aud === "PUBLIC" ? "active" : ""}" data-action="set-edit-audience" data-audience="PUBLIC">
+                  ${icon("globe", 16, "currentColor")} <span>Public</span>
+                </button>
+                <button type="button" class="audience-chip ${aud === "FRIENDS" ? "active" : ""}" data-action="set-edit-audience" data-audience="FRIENDS">
+                  ${icon("group", 16, "currentColor")} <span>Friends</span>
+                </button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="epost-keywords">Keywords (comma-separated)</label>
+              <div class="input-wrap"><input id="epost-keywords" name="keywords" type="text" value="${esc(d.keywords || "")}" /></div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="epost-hashtags">Hashtags</label>
+              <div class="input-wrap">${icon("tag", 17, "#1877F2")}<input id="epost-hashtags" name="hashtags" type="text" value="${esc(d.hashtags || "")}" /></div>
+            </div>
+            <button type="submit" class="btn-primary-crimson">Save Changes</button>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ui.modal === "SHARE_POST") {
+    const post = store.posts.find((p) => p.id === ui.sharePostId);
+    if (!post) return "";
+    return `
+      <div class="modal-backdrop" data-action="close-modal-backdrop">
+        <div class="modal-sheet" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2>Share Post</h2>
+            <button class="icon-circle-btn" style="width:36px;height:36px;" data-action="close-modal" aria-label="Close share sheet">${icon("close", 18, "#65676B")}</button>
+          </div>
+          <div class="share-post-preview">
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${avatarHtml(post.creator?.fullName || "Creator", post.creator?.avatarRef, 30)}
+              <strong style="font-size:0.86rem;">${esc(post.creator?.fullName || "Creator")}</strong>
+              ${post.creator?.isVerified === true ? verifiedBadgeHtml(13) : ""}
+            </div>
+            ${post.title ? `<div style="font-weight:700;font-size:0.88rem;">${esc(post.title)}</div>` : ""}
+            <div style="font-size:0.82rem;color:#4B4F56;">${esc((post.caption || "Shared post on Vibness").slice(0, 140))}</div>
+          </div>
+          <div class="share-option-list">
+            <button type="button" class="share-option-btn" data-action="share-repost" data-post-id="${esc(post.id)}" data-testid="share-repost-btn">
+              <span class="share-option-icon">${icon("repeat", 20, "#1877F2")}</span>
+              <div>
+                <div style="font-weight:700;font-size:0.92rem;">Share to Vibness Feed</div>
+                <div style="font-size:0.78rem;color:#65676B;">Repost this directly to your followers</div>
+              </div>
+            </button>
+            <button type="button" class="share-option-btn" data-action="share-copy-link" data-post-id="${esc(post.id)}" data-testid="share-copy-link-btn">
+              <span class="share-option-icon">${icon("link", 20, "#1877F2")}</span>
+              <div>
+                <div style="font-weight:700;font-size:0.92rem;">Copy Post Link</div>
+                <div style="font-size:0.78rem;color:#65676B;">Copy link to clipboard and count share</div>
+              </div>
+            </button>
+            <button type="button" class="share-option-btn" data-action="share-native" data-post-id="${esc(post.id)}" data-testid="share-native-btn">
+              <span class="share-option-icon">${icon("share", 20, "#1877F2")}</span>
+              <div>
+                <div style="font-weight:700;font-size:0.92rem;">Share via Apps</div>
+                <div style="font-size:0.78rem;color:#65676B;">Send through WhatsApp, Messenger, SMS, or more</div>
+              </div>
+            </button>
+          </div>
         </div>
       </div>
     `;

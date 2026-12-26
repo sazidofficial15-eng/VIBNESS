@@ -9,6 +9,7 @@ import com.example.model.ContentType
 import com.example.model.CreatorSummary
 import com.example.model.NotificationItem
 import com.example.model.PaymentMethod
+import com.example.model.PostAudience
 import com.example.model.PromotionInfo
 import com.example.model.StoryItem
 import com.example.model.UserAccount
@@ -332,8 +333,23 @@ interface VibnessRepository {
         keywords: List<String>,
         hashtags: List<String>,
         durationText: String,
-        mediaUriString: String?
+        mediaUriString: String?,
+        audience: PostAudience = PostAudience.PUBLIC
     ): Result<Unit>
+
+    suspend fun editPost(
+        postId: String,
+        title: String,
+        caption: String,
+        keywords: List<String>,
+        hashtags: List<String>,
+        audience: PostAudience
+    ): Result<Unit>
+
+    suspend fun toggleFollow(
+        currentUid: String,
+        targetUid: String
+    ): Result<Boolean>
 
     suspend fun createStory(
         user: UserAccount,
@@ -709,7 +725,8 @@ class InMemoryVibnessRepository : VibnessRepository {
         keywords: List<String>,
         hashtags: List<String>,
         durationText: String,
-        mediaUriString: String?
+        mediaUriString: String?,
+        audience: PostAudience
     ): Result<Unit> {
         val post = VibnessPost(
             id = "post_${UUID.randomUUID()}",
@@ -729,10 +746,71 @@ class InMemoryVibnessRepository : VibnessRepository {
             mediaUriString = mediaUriString,
             createdAt = "Just now",
             createdAtMillis = System.currentTimeMillis(),
-            viewsCount = 1
+            viewsCount = 1,
+            audience = audience
         )
         posts.update { listOf(post) + it }
         return Result.success(Unit)
+    }
+
+    override suspend fun editPost(
+        postId: String,
+        title: String,
+        caption: String,
+        keywords: List<String>,
+        hashtags: List<String>,
+        audience: PostAudience
+    ): Result<Unit> {
+        posts.update { list ->
+            list.map { post ->
+                if (post.id == postId) {
+                    post.copy(
+                        title = title,
+                        caption = caption,
+                        keywords = keywords,
+                        hashtags = hashtags,
+                        audience = audience
+                    )
+                } else post
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun toggleFollow(
+        currentUid: String,
+        targetUid: String
+    ): Result<Boolean> {
+        if (currentUid == targetUid) return Result.failure(IllegalArgumentException("Cannot follow yourself"))
+        val current = profiles.value[currentUid] ?: return Result.failure(IllegalStateException("User not found"))
+        val alreadyFollowing = current.followingUserIds.contains(targetUid)
+        val updatedFollowingIds = if (alreadyFollowing) {
+            current.followingUserIds - targetUid
+        } else {
+            (current.followingUserIds + targetUid).distinct()
+        }
+        val updatedFollowingCount = if (alreadyFollowing) {
+            (current.followingCount - 1).coerceAtLeast(0)
+        } else {
+            current.followingCount + 1
+        }
+        profiles.update { map ->
+            val updated = map.toMutableMap()
+            updated[currentUid] = current.copy(
+                followingUserIds = updatedFollowingIds,
+                followingCount = updatedFollowingCount
+            )
+            map[targetUid]?.let { target ->
+                val targetFollowers = if (alreadyFollowing) {
+                    (target.followersCount - 1).coerceAtLeast(0)
+                } else {
+                    target.followersCount + 1
+                }
+                updated[targetUid] = target.copy(followersCount = targetFollowers)
+            }
+            updated
+        }
+        return Result.success(!alreadyFollowing)
     }
 
     override suspend fun createStory(

@@ -27,6 +27,11 @@ enum class FeedSortMode(val label: String) {
     LATEST("Latest")
 }
 
+enum class PostAudience(val label: String) {
+    PUBLIC("Public"),
+    FRIENDS("Friends")
+}
+
 enum class PaymentMethod(
     val displayName: String,
     val subtitle: String
@@ -87,7 +92,8 @@ data class UserAccount(
     val coverBannerUriString: String? = null,
     val createdAt: String = "",
     val followersCount: Int = 0,
-    val followingCount: Int = 0
+    val followingCount: Int = 0,
+    val followingUserIds: List<String> = emptyList()
 )
 
 data class ProfileChecklistItem(
@@ -183,7 +189,8 @@ data class VibnessPost(
     val comments: List<CommentItem> = emptyList(),
     val sharesCount: Int = 0,
     val viewsCount: Int = 1,
-    val promotionInfo: PromotionInfo? = null
+    val promotionInfo: PromotionInfo? = null,
+    val audience: PostAudience = PostAudience.PUBLIC
 ) {
     val likesCount: Int get() = likedByUserIds.size
     fun isLikedBy(userId: String): Boolean = likedByUserIds.contains(userId)
@@ -334,4 +341,19 @@ fun formatDurationMmSs(seconds: Int): String {
     val mins = safe / 60
     val secs = safe % 60
     return String.format("%02d:%02d", mins, secs)
+}
+
+fun formatRelativeTime(createdAtMillis: Long, fallback: String): String {
+    if (createdAtMillis <= 0L) return fallback.ifBlank { "Just now" }
+    val diffMs = (System.currentTimeMillis() - createdAtMillis).coerceAtLeast(0L)
+    val minutes = diffMs / 60_000L
+    val hours = diffMs / 3_600_000L
+    val days = diffMs / 86_400_000L
+    return when {
+        minutes < 1L -> "Just now"
+        minutes < 60L -> "$minutes ${if (minutes == 1L) "min" else "mins"} ago"
+        hours < 24L -> "$hours ${if (hours == 1L) "hour" else "hours"} ago"
+        days < 7L -> "$days ${if (days == 1L) "day" else "days"} ago"
+        else -> fallback.ifBlank { "$days days ago" }
+    }
 }
