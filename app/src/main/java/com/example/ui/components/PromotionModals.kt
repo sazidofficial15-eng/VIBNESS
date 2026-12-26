@@ -292,7 +292,7 @@ private fun PromotionSetupContent(
                     Text(
                         text = "Estimated Reach",
                         style = MaterialTheme.typography.labelSmall,
-                        color = IceBlueTint
+                        color = AuroraCyan
                     )
                     Text(
                         text = draft.estimatedReachRange,
@@ -313,7 +313,7 @@ private fun PromotionSetupContent(
         Text(
             text = "Choose Payment Method (Send Money)",
             style = MaterialTheme.typography.titleSmall,
-            color = IceBlueTint
+            color = OceanCobalt
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -493,7 +493,7 @@ private fun SendMoneyInstructionsContent(
                 Text(
                     text = "Send Money Instructions",
                     style = MaterialTheme.typography.titleSmall,
-                    color = IceBlueTint,
+                    color = AuroraCyan,
                     fontWeight = FontWeight.Bold
                 )
                 SummaryRow("Payment Type", "Send Money")
@@ -693,7 +693,7 @@ private fun PromotionReceiptContent(
             Text(
                 text = "Done",
                 style = MaterialTheme.typography.titleSmall,
-                color = IceBlueTint,
+                color = OceanCobalt,
                 fontWeight = FontWeight.Bold
             )
         }

@@ -3,35 +3,35 @@ package com.example.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val VibnessDarkColorScheme = darkColorScheme(
+private val VibnessLightColorScheme = lightColorScheme(
     primary = AuroraCyan,
     onPrimary = Color.White,
-    primaryContainer = CrimsonDeep,
-    onPrimaryContainer = IceBlueTint,
+    primaryContainer = IceBlueTint,
+    onPrimaryContainer = CrimsonDeep,
     secondary = OceanCobalt,
-    onSecondary = ObsidianVoid,
+    onSecondary = Color.White,
     secondaryContainer = SlateElevated,
-    onSecondaryContainer = IceBlueTint,
-    tertiary = MintTeal,
-    onTertiary = ObsidianVoid,
+    onSecondaryContainer = TextPrimary,
+    tertiary = EmeraldSuccess,
+    onTertiary = Color.White,
     background = ObsidianVoid,
     onBackground = TextPrimary,
     surface = SlateSurface,
     onSurface = TextPrimary,
-    surfaceVariant = SlateCard,
+    surfaceVariant = SlateElevated,
     onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = ObsidianVoid,
+    surfaceContainerLowest = SlateSurface,
     surfaceContainerLow = SlateSurface,
     surfaceContainer = SlateCard,
     surfaceContainerHigh = SlateElevated,
     surfaceContainerHighest = SlateHighlight,
     outline = SlateBorder,
-    outlineVariant = SlateBorder.copy(alpha = 0.5f),
+    outlineVariant = SlateBorder.copy(alpha = 0.65f),
     error = RoseError,
     onError = Color.White
 )
@@ -48,7 +48,7 @@ fun VibnessTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = VibnessDarkColorScheme,
+        colorScheme = VibnessLightColorScheme,
         typography = VibnessTypography,
         shapes = VibnessShapes,
         content = content

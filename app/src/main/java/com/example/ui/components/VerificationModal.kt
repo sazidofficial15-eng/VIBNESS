@@ -70,6 +70,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.IceBlueTint
 import com.example.ui.theme.NagadOrange
 import com.example.ui.theme.NagadOrangeDark
+import com.example.ui.theme.OceanCobalt
 import com.example.ui.theme.RocketPurple
 import com.example.ui.theme.RocketPurpleDark
 import com.example.ui.theme.RoseError
@@ -222,7 +223,7 @@ private fun VerificationPlanContent(
                     color = TextSecondary
                 )
                 Text(
-                    text = "• Stored securely in Cloud Firestore under your verified creator profile",
+                    text = "• Activated after submitting your Send Money TrxID and sender phone number",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -232,7 +233,7 @@ private fun VerificationPlanContent(
         Text(
             text = "Pay ৳$feeBdt via Send Money",
             style = MaterialTheme.typography.titleSmall,
-            color = IceBlueTint
+            color = OceanCobalt
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -401,7 +402,7 @@ private fun VerificationSendMoneyContent(
                 Text(
                     text = "Send Money Instructions",
                     style = MaterialTheme.typography.titleSmall,
-                    color = IceBlueTint,
+                    color = AuroraCyan,
                     fontWeight = FontWeight.Bold
                 )
                 Row(
@@ -559,7 +560,7 @@ private fun VerificationReceiptContent(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Your verification payment has been saved in Cloud Firestore and your blue Verified Badge is now live.",
+            text = "Your verification payment has been saved and your blue Verified Badge is now live on your profile.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary
         )
@@ -594,7 +595,7 @@ private fun VerificationReceiptContent(
             Text(
                 text = "Done",
                 style = MaterialTheme.typography.titleSmall,
-                color = IceBlueTint,
+                color = OceanCobalt,
                 fontWeight = FontWeight.Bold
             )
         }

@@ -31,8 +31,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VideoFile
@@ -44,14 +51,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -81,7 +87,10 @@ import coil.compose.AsyncImage
 import com.example.model.ContentType
 import com.example.model.PromotionInfo
 import com.example.model.UserAccount
+import com.example.model.VERIFIED_BADGE_FEE_BDT
+import com.example.model.VerificationPaymentInfo
 import com.example.model.VibnessPost
+import com.example.model.computeProfileCompletion
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.CrimsonDeep
 import com.example.ui.theme.EmeraldSuccess
@@ -271,7 +280,7 @@ fun PostMediaBlock(
                 Text(
                     text = post.title.ifBlank { post.type.label },
                     style = MaterialTheme.typography.labelLarge,
-                    color = IceBlueTint
+                    color = OceanCobalt
                 )
             }
         }
@@ -282,7 +291,7 @@ fun PostMediaBlock(
                     .align(Alignment.Center)
                     .size(54.dp)
                     .clip(CircleShape)
-                    .background(ObsidianVoid.copy(alpha = 0.78f))
+                    .background(Color.Black.copy(alpha = 0.62f))
                     .border(1.5.dp, AuroraCyan.copy(alpha = 0.9f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -301,12 +310,12 @@ fun PostMediaBlock(
                     .align(Alignment.BottomEnd)
                     .padding(10.dp),
                 shape = RoundedCornerShape(8.dp),
-                color = ObsidianVoid.copy(alpha = 0.86f)
+                color = Color.Black.copy(alpha = 0.72f)
             ) {
                 Text(
                     text = post.durationText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextPrimary,
+                    color = Color.White,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -720,7 +729,8 @@ fun CreatePostModal(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (pickedMediaUri != null) "Change Photo" else "Upload Photo from Device",
-                                color = IceBlueTint
+                                color = AuroraCyan,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     } else {
@@ -738,7 +748,7 @@ fun CreatePostModal(
                         ) {
                             Icon(Icons.Filled.VideoFile, contentDescription = null, tint = AuroraCyan)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Upload Video", color = IceBlueTint)
+                            Text("Upload Video", color = AuroraCyan, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -840,8 +850,13 @@ fun EditProfileModal(
     onSave: (
         fullName: String,
         username: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String,
+        hometown: String,
+        country: String,
         bio: String,
-        isVerified: Boolean,
         avatarUriString: String?,
         coverBannerUriString: String?
     ) -> Unit
@@ -849,10 +864,30 @@ fun EditProfileModal(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var fullName by remember { mutableStateOf(user.fullName) }
     var username by remember { mutableStateOf(user.username) }
+    var email by remember { mutableStateOf(user.email) }
+    var dateOfBirth by remember { mutableStateOf(user.dateOfBirth) }
+    var gender by remember { mutableStateOf(user.gender.ifBlank { "Male" }) }
+    var city by remember { mutableStateOf(user.city) }
+    var hometown by remember { mutableStateOf(user.hometown) }
+    var country by remember { mutableStateOf(user.country) }
     var bio by remember { mutableStateOf(user.bio) }
-    var isVerified by remember { mutableStateOf(user.isVerified) }
     var avatarUri by remember { mutableStateOf(user.avatarUriString) }
     var bannerUri by remember { mutableStateOf(user.coverBannerUriString) }
+
+    val draftUser = user.copy(
+        fullName = fullName,
+        username = username,
+        email = email,
+        dateOfBirth = dateOfBirth,
+        gender = gender,
+        city = city,
+        hometown = hometown,
+        country = country,
+        bio = bio,
+        avatarUriString = avatarUri,
+        coverBannerUriString = bannerUri
+    )
+    val completion = computeProfileCompletion(draftUser)
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -879,7 +914,7 @@ fun EditProfileModal(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .testTag("edit_profile_modal"),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -889,7 +924,8 @@ fun EditProfileModal(
                 Text(
                     text = "Edit Profile",
                     style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close", tint = TextSecondary)
@@ -901,11 +937,11 @@ fun EditProfileModal(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(100.dp)
+                        .height(104.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(AuroraCyan.copy(alpha = 0.35f), SlateElevated)
+                                colors = listOf(AuroraCyan.copy(alpha = 0.25f), IceBlueTint)
                             )
                         )
                         .border(1.dp, SlateBorder, RoundedCornerShape(16.dp))
@@ -927,15 +963,15 @@ fun EditProfileModal(
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ObsidianVoid.copy(alpha = 0.72f)
+                        color = Color.Black.copy(alpha = 0.58f)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = AuroraCyan, modifier = Modifier.size(16.dp))
-                            Text("Upload Cover Banner", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("Upload Cover Banner", style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                     }
                 }
@@ -943,7 +979,7 @@ fun EditProfileModal(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CreatorAvatar(fullName = fullName.ifBlank { user.fullName }, avatarUriString = avatarUri, size = 64.dp)
                 OutlinedButton(
@@ -956,7 +992,7 @@ fun EditProfileModal(
                     border = BorderStroke(1.dp, AuroraCyan),
                     modifier = Modifier.testTag("edit_avatar_picker")
                 ) {
-                    Text("Change Profile Photo", color = IceBlueTint)
+                    Text("Change Profile Photo", color = AuroraCyan, fontWeight = FontWeight.SemiBold)
                 }
                 if (avatarUri != null) {
                     TextButton(onClick = { avatarUri = null }) {
@@ -974,8 +1010,8 @@ fun EditProfileModal(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AuroraCyan,
                     unfocusedBorderColor = SlateBorder,
-                    focusedContainerColor = SlateCard,
-                    unfocusedContainerColor = SlateCard,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
@@ -993,14 +1029,149 @@ fun EditProfileModal(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AuroraCyan,
                     unfocusedBorderColor = SlateBorder,
-                    focusedContainerColor = SlateCard,
-                    unfocusedContainerColor = SlateCard,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("edit_username_input")
+            )
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email Address") },
+                placeholder = { Text("you@example.com", color = TextMuted) },
+                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, tint = AuroraCyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_email_input")
+            )
+
+            OutlinedTextField(
+                value = dateOfBirth,
+                onValueChange = { dateOfBirth = it },
+                label = { Text("Date of Birth") },
+                placeholder = { Text("DD/MM/YYYY", color = TextMuted) },
+                leadingIcon = { Icon(Icons.Filled.CalendarToday, contentDescription = null, tint = AuroraCyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_dob_input")
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Gender",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Male", "Female", "Custom").forEach { option ->
+                        FilterChip(
+                            selected = gender == option,
+                            onClick = { gender = option },
+                            label = { Text(option, fontWeight = FontWeight.SemiBold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AuroraCyan,
+                                selectedLabelColor = Color.White,
+                                containerColor = SlateElevated,
+                                labelColor = TextSecondary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("edit_gender_${option.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = city,
+                onValueChange = { city = it },
+                label = { Text("Current City (Private)") },
+                placeholder = { Text("e.g. Dhaka", color = TextMuted) },
+                leadingIcon = { Icon(Icons.Filled.LocationCity, contentDescription = null, tint = AuroraCyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_city_input")
+            )
+
+            OutlinedTextField(
+                value = hometown,
+                onValueChange = { hometown = it },
+                label = { Text("Hometown (Private)") },
+                placeholder = { Text("e.g. Chattogram", color = TextMuted) },
+                leadingIcon = { Icon(Icons.Filled.Home, contentDescription = null, tint = AuroraCyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_hometown_input")
+            )
+
+            OutlinedTextField(
+                value = country,
+                onValueChange = { country = it },
+                label = { Text("Country (Private)") },
+                placeholder = { Text("e.g. Bangladesh", color = TextMuted) },
+                leadingIcon = { Icon(Icons.Filled.Public, contentDescription = null, tint = AuroraCyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AuroraCyan,
+                    unfocusedBorderColor = SlateBorder,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_country_input")
             )
 
             OutlinedTextField(
@@ -1014,8 +1185,8 @@ fun EditProfileModal(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AuroraCyan,
                     unfocusedBorderColor = SlateBorder,
-                    focusedContainerColor = SlateCard,
-                    unfocusedContainerColor = SlateCard,
+                    focusedContainerColor = SlateElevated,
+                    unfocusedContainerColor = SlateElevated,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
@@ -1024,54 +1195,115 @@ fun EditProfileModal(
                     .testTag("edit_bio_input")
             )
 
+            // Live 100% Profile Completion -> Auto Blue Verified Badge Card
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SlateCard,
-                border = BorderStroke(1.dp, if (isVerified) VerifiedBlue.copy(alpha = 0.55f) else SlateBorder)
+                shape = RoundedCornerShape(16.dp),
+                color = if (completion.isComplete) IceBlueTint else SlateElevated,
+                border = BorderStroke(
+                    1.2.dp,
+                    if (completion.isComplete) VerifiedBlue else SlateBorder
+                ),
+                modifier = Modifier.testTag("edit_profile_completion_card")
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        VerifiedBadge(size = 22.dp)
-                        Column {
-                            Text(
-                                text = "Blue Verified Badge",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = if (isVerified) "Verified checkmark enabled" else "Toggle verified badge ON/OFF",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isVerified) VerifiedBlue else TextMuted
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            VerifiedBadge(size = 20.dp)
+                            Column {
+                                Text(
+                                    text = if (completion.isComplete) {
+                                        "Blue Verified Badge Ready!"
+                                    } else {
+                                        "Auto Blue Verified Badge"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${completion.completedCount}/${completion.totalCount} complete • Auto-unlocks at 100%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (completion.isComplete) VerifiedBlue else TextMuted
+                                )
+                            }
                         }
+                        Text(
+                            text = "${completion.percent}%",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VerifiedBlue,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
 
-                    Switch(
-                        checked = isVerified,
-                        onCheckedChange = { isVerified = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = VerifiedBlue,
-                            uncheckedThumbColor = TextMuted,
-                            uncheckedTrackColor = SlateElevated
-                        ),
-                        modifier = Modifier.testTag("edit_verified_switch")
+                    LinearProgressIndicator(
+                        progress = { completion.percent / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = VerifiedBlue,
+                        trackColor = SlateBorder
                     )
+
+                    completion.items.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.completed) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (item.completed) EmeraldSuccess else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (item.completed) TextPrimary else TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
             Button(
-                onClick = { onSave(fullName, username, bio, isVerified, avatarUri, bannerUri) },
+                onClick = {
+                    onSave(
+                        fullName,
+                        username,
+                        email,
+                        dateOfBirth,
+                        gender,
+                        city,
+                        hometown,
+                        country,
+                        bio,
+                        avatarUri,
+                        bannerUri
+                    )
+                },
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AuroraCyan,
@@ -1083,7 +1315,7 @@ fun EditProfileModal(
                     .testTag("save_profile_button")
             ) {
                 Text(
-                    text = "Save Profile",
+                    text = if (completion.isComplete) "Save & Unlock Blue Badge" else "Save Profile",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )

@@ -29,9 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
@@ -59,7 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,12 +73,15 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ContentType
 import com.example.model.FeedSortMode
 import com.example.model.RankedPost
+import com.example.model.StoryItem
 import com.example.model.UserAccount
+import com.example.model.VIBNESS_APK_DOWNLOAD_URL
 import com.example.model.VibnessPost
 import com.example.model.formatCompactCount
 import com.example.ui.components.CreatorAvatar
 import com.example.ui.components.PostMediaBlock
 import com.example.ui.components.PromotedBadge
+import com.example.ui.components.StoriesRow
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.VibnessLogoMark
 import com.example.ui.theme.AuroraCyan
@@ -95,6 +104,7 @@ import com.example.ui.theme.TextSecondary
 fun HomeFeedScreen(
     currentUser: UserAccount,
     rankedPosts: List<RankedPost>,
+    stories: List<StoryItem>,
     matchingUsers: List<UserAccount>,
     selectedFilter: ContentType?,
     sortMode: FeedSortMode,
@@ -103,10 +113,14 @@ fun HomeFeedScreen(
     onSearchQueryChange: (String) -> Unit,
     onTapTag: (String) -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    onOpenCreateStory: () -> Unit,
+    onOpenStoryViewer: (Int) -> Unit,
     onSelectSortMode: (FeedSortMode) -> Unit,
     onSelectFilter: (ContentType?) -> Unit,
     onCreatePostClick: () -> Unit,
     onMessageUserClick: (String) -> Unit,
+    onCopyUsername: (String) -> Unit = {},
     onToggleLike: (String) -> Unit,
     onOpenComments: (String) -> Unit,
     onSharePost: (String) -> Unit,
@@ -115,15 +129,18 @@ fun HomeFeedScreen(
     onOpenReelTab: (String) -> Unit,
     onOpenVideoPlayer: (String) -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
+    val clipboardManager = LocalClipboardManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianVoid)
     ) {
-        // Top Header with Brand + Notification Bell + Create Post CTA
+        // Top Header with Brand + Download APK + Analytics + Bell + Create
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(SlateSurface)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -137,25 +154,56 @@ fun HomeFeedScreen(
                     Text(
                         text = "Vibness",
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold
+                        color = AuroraCyan,
+                        fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = currentUser.username,
                         style = MaterialTheme.typography.labelSmall,
-                        color = OceanCobalt
+                        color = TextMuted
                     )
                 }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                IconButton(
+                    onClick = { runCatching { uriHandler.openUri(VIBNESS_APK_DOWNLOAD_URL) } },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(IceBlueTint)
+                        .testTag("home_download_apk_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Download Vibness App (APK)",
+                        tint = AuroraCyan
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenAnalytics,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(SlateElevated)
+                        .border(1.dp, SlateBorder, CircleShape)
+                        .testTag("home_analytics_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = "Creator Analytics Dashboard",
+                        tint = OceanCobalt
+                    )
+                }
+
                 IconButton(
                     onClick = onOpenNotifications,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(SlateCard)
                         .border(1.dp, SlateBorder, CircleShape)
@@ -309,17 +357,47 @@ fun HomeFeedScreen(
                                             )
                                         }
                                     }
-                                    OutlinedButton(
-                                        onClick = { onMessageUserClick(matched.username) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, AuroraCyan)
-                                    ) {
-                                        Text("Message", color = IceBlueTint)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(matched.username))
+                                                onCopyUsername(matched.username)
+                                            },
+                                            modifier = Modifier.testTag("copy_user_${matched.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ContentCopy,
+                                                contentDescription = "Copy ${matched.username}",
+                                                tint = OceanCobalt,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onMessageUserClick(matched.username) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, AuroraCyan)
+                                        ) {
+                                            Text("Message", color = AuroraCyan, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            item {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    StoriesRow(
+                        currentUser = currentUser,
+                        stories = stories,
+                        onAddStoryClick = onOpenCreateStory,
+                        onStoryClick = onOpenStoryViewer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 640.dp)
+                    )
                 }
             }
 
@@ -412,7 +490,7 @@ fun HomeFeedScreen(
                             label = { Text("All") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = OceanCobalt,
-                                selectedLabelColor = ObsidianVoid,
+                                selectedLabelColor = Color.White,
                                 containerColor = SlateSurface,
                                 labelColor = TextSecondary
                             ),
@@ -425,7 +503,7 @@ fun HomeFeedScreen(
                                 label = { Text(type.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = OceanCobalt,
-                                    selectedLabelColor = ObsidianVoid,
+                                    selectedLabelColor = Color.White,
                                     containerColor = SlateSurface,
                                     labelColor = TextSecondary
                                 ),
@@ -472,6 +550,7 @@ fun HomeFeedScreen(
                             onShareClick = { onSharePost(post.id) },
                             onDeleteClick = { onDeletePost(post.id) },
                             onPromoteClick = { onPromotePost(post) },
+                            onOpenInsights = onOpenAnalytics,
                             onMediaClick = {
                                 when (post.type) {
                                     ContentType.REEL -> onOpenReelTab(post.id)
@@ -575,6 +654,7 @@ fun VibnessFeedCard(
     onShareClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onPromoteClick: () -> Unit,
+    onOpenInsights: (() -> Unit)? = null,
     onMediaClick: () -> Unit
 ) {
     val isLiked = post.isLikedBy(currentUserId)
@@ -626,23 +706,22 @@ fun VibnessFeedCard(
                         }
                     }
 
-                    if (post.viewsCount > 0) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Visibility,
-                                contentDescription = "Views",
-                                tint = TextMuted,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "${formatCompactCount(post.viewsCount)} views",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted
-                            )
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = "Views",
+                            tint = OceanCobalt,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${formatCompactCount(post.viewsCount)} views",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -684,7 +763,7 @@ fun VibnessFeedCard(
                     ContentType.PHOTO -> AuroraCyan
                     ContentType.TEXT -> MintTeal
                     ContentType.REEL -> CoralAccent
-                    ContentType.LONG_VIDEO -> IceBlueTint
+                    ContentType.LONG_VIDEO -> OceanCobalt
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -780,7 +859,7 @@ fun VibnessFeedCard(
                             Text(
                                 text = tag,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = IceBlueTint,
+                                color = AuroraCyan,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
@@ -802,6 +881,70 @@ fun VibnessFeedCard(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            // Immediate Post Metrics Strip (always visible right after publishing)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SlateElevated.copy(alpha = 0.68f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = "Views",
+                            tint = OceanCobalt,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${formatCompactCount(post.viewsCount)} views",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "• ${formatCompactCount(post.likesCount)} likes • ${post.comments.size} comments",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
+
+                if (isOwner && onOpenInsights != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenInsights)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("post_insights_${post.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.BarChart,
+                            contentDescription = "Post Insights",
+                            tint = AuroraCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Insights",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AuroraCyan,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

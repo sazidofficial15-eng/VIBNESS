@@ -27,10 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,12 +52,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import com.example.model.VIBNESS_APK_DOWNLOAD_URL
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.CrimsonDeep
 import com.example.ui.theme.IceBlueTint
@@ -72,6 +77,7 @@ import kotlin.math.sin
 fun IntroSplashScreen(
     onEnterClick: () -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
 
@@ -89,7 +95,7 @@ fun IntroSplashScreen(
         label = "intro_scale"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "vibness_crimson_pulse")
+    val infiniteTransition = rememberInfiniteTransition(label = "vibness_blue_pulse")
     val pulseRadius by infiniteTransition.animateFloat(
         initialValue = 0.84f,
         targetValue = 1.34f,
@@ -115,11 +121,11 @@ fun IntroSplashScreen(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        CrimsonDeep.copy(alpha = 0.34f),
-                        Color(0xFF17111A),
+                        AuroraCyan.copy(alpha = 0.18f),
+                        IceBlueTint,
                         ObsidianVoid
                     ),
-                    radius = 1150f
+                    radius = 1200f
                 )
             )
             .safeDrawingPadding()
@@ -251,18 +257,18 @@ fun IntroSplashScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Posts • Reels • Videos • Voice & Calls • Boost",
+                text = "Stories • Posts • Reels • Videos • Calls & Boost",
                 style = MaterialTheme.typography.titleMedium,
-                color = IceBlueTint.copy(alpha = 0.94f),
+                color = OceanCobalt,
                 textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Crimson Pulse Social Network",
+                text = "Connect with friends & creators",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary.copy(alpha = 0.85f),
+                color = TextSecondary,
                 textAlign = TextAlign.Center
             )
 
@@ -295,6 +301,33 @@ fun IntroSplashScreen(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = { runCatching { uriHandler.openUri(VIBNESS_APK_DOWNLOAD_URL) } },
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.2.dp, AuroraCyan),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = SlateCard,
+                    contentColor = AuroraCyan
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("intro_download_apk_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = "Download Vibness APK",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Download App (APK)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

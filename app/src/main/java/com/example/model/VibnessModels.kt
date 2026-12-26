@@ -40,6 +40,8 @@ enum class PaymentMethod(
 enum class ChatMessageType {
     TEXT,
     VOICE,
+    IMAGE,
+    FILE,
     CALL
 }
 
@@ -70,14 +72,58 @@ data class UserAccount(
     val fullName: String,
     val username: String,
     val phoneNumber: String = "",
+    val email: String = "",
+    val dateOfBirth: String = "",
+    val gender: String = "",
+    val city: String = "",
+    val hometown: String = "",
+    val country: String = "",
     val bio: String = "",
     val isVerified: Boolean = false,
     val isPhoneVerified: Boolean = false,
+    val isPrivateAccount: Boolean = false,
+    val autoEngagementEnabled: Boolean = true,
     val avatarUriString: String? = null,
     val coverBannerUriString: String? = null,
+    val createdAt: String = "",
     val followersCount: Int = 0,
     val followingCount: Int = 0
 )
+
+data class ProfileChecklistItem(
+    val label: String,
+    val completed: Boolean
+)
+
+data class ProfileCompletionStatus(
+    val items: List<ProfileChecklistItem>,
+    val completedCount: Int,
+    val totalCount: Int
+) {
+    val percent: Int get() = if (totalCount == 0) 0 else ((completedCount * 100) / totalCount)
+    val isComplete: Boolean get() = totalCount > 0 && completedCount == totalCount
+}
+
+fun computeProfileCompletion(user: UserAccount): ProfileCompletionStatus {
+    val items = listOf(
+        ProfileChecklistItem("Full Name", user.fullName.isNotBlank()),
+        ProfileChecklistItem("@username", user.username.length >= 3),
+        ProfileChecklistItem("Phone Verified", user.isPhoneVerified && user.phoneNumber.isNotBlank()),
+        ProfileChecklistItem("Email", user.email.contains("@") && user.email.contains(".")),
+        ProfileChecklistItem("Date of Birth", user.dateOfBirth.isNotBlank()),
+        ProfileChecklistItem("Gender", user.gender.isNotBlank()),
+        ProfileChecklistItem("City", user.city.isNotBlank()),
+        ProfileChecklistItem("Country", user.country.isNotBlank()),
+        ProfileChecklistItem("Bio", user.bio.isNotBlank()),
+        ProfileChecklistItem("Profile Photo", !user.avatarUriString.isNullOrBlank()),
+        ProfileChecklistItem("Cover Banner", !user.coverBannerUriString.isNullOrBlank())
+    )
+    return ProfileCompletionStatus(
+        items = items,
+        completedCount = items.count { it.completed },
+        totalCount = items.size
+    )
+}
 
 data class CreatorSummary(
     val id: String,
@@ -136,13 +182,54 @@ data class VibnessPost(
     val likedByUserIds: List<String> = emptyList(),
     val comments: List<CommentItem> = emptyList(),
     val sharesCount: Int = 0,
-    val viewsCount: Int = 0,
+    val viewsCount: Int = 1,
     val promotionInfo: PromotionInfo? = null
 ) {
     val likesCount: Int get() = likedByUserIds.size
     fun isLikedBy(userId: String): Boolean = likedByUserIds.contains(userId)
     val isPromoted: Boolean get() = promotionInfo != null
+    val totalEngagement: Int get() = likesCount + comments.size + sharesCount
 }
+
+data class StoryItem(
+    val id: String,
+    val creator: CreatorSummary,
+    val caption: String = "",
+    val mediaUriString: String? = null,
+    val themeIndex: Int = 0,
+    val createdAt: String,
+    val createdAtMillis: Long = 0L,
+    val expiresAtMillis: Long = 0L,
+    val viewerIds: List<String> = emptyList(),
+    val viewsCount: Int = 0
+) {
+    fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMillis > 0L && nowMillis > expiresAtMillis
+}
+
+data class ContentTypeBreakdown(
+    val label: String,
+    val count: Int,
+    val views: Int,
+    val likes: Int,
+    val comments: Int,
+    val shares: Int
+)
+
+data class CreatorAnalyticsSummary(
+    val totalPosts: Int = 0,
+    val totalStories: Int = 0,
+    val totalViews: Int = 0,
+    val totalStoryViews: Int = 0,
+    val totalLikes: Int = 0,
+    val totalComments: Int = 0,
+    val totalShares: Int = 0,
+    val promotedPostsCount: Int = 0,
+    val totalPromoSpendBdt: Int = 0,
+    val estimatedTotalReach: Int = 0,
+    val engagementRatePercent: Double = 0.0,
+    val breakdown: List<ContentTypeBreakdown> = emptyList()
+)
 
 data class RankedPost(
     val post: VibnessPost,
@@ -168,7 +255,10 @@ data class ChatMessage(
     val createdAtMillis: Long = 0L,
     val messageType: ChatMessageType = ChatMessageType.TEXT,
     val voiceDurationSec: Int = 0,
-    val voiceUriString: String? = null
+    val voiceUriString: String? = null,
+    val attachmentUriString: String? = null,
+    val attachmentName: String? = null,
+    val attachmentMimeType: String? = null
 )
 
 data class ChatThread(
@@ -228,6 +318,8 @@ data class VerificationDraft(
 
 const val VIBNESS_SEND_MONEY_NUMBER = "01577036770"
 const val VERIFIED_BADGE_FEE_BDT = 499
+const val VIBNESS_APK_DOWNLOAD_URL = "https://github.com/sazidofficial15-eng/VIBNESS/releases/latest/download/Vibness.apk"
+const val VIBNESS_RELEASES_URL = "https://github.com/sazidofficial15-eng/VIBNESS/releases"
 
 fun formatCompactCount(count: Int): String {
     return when {

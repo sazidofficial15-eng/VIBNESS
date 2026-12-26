@@ -204,7 +204,7 @@ fun LongVideoCard(
                         .align(Alignment.Center)
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(ObsidianVoid.copy(alpha = 0.72f))
+                        .background(Color.Black.copy(alpha = 0.68f))
                         .border(1.5.dp, AuroraCyan, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -221,7 +221,7 @@ fun LongVideoCard(
                         .align(Alignment.BottomEnd)
                         .padding(12.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = ObsidianVoid.copy(alpha = 0.88f),
+                    color = Color.Black.copy(alpha = 0.78f),
                     border = BorderStroke(1.dp, SlateBorder)
                 ) {
                     Text(
@@ -294,7 +294,7 @@ fun LongVideoCard(
                             }
                         }
                         Text(
-                            text = "${video.creator.username} • ${video.viewsCount} views • ${video.createdAt}",
+                            text = "${video.creator.username} • ${formatCompactCount(video.viewsCount)} views • ${video.comments.size} comments • ${video.createdAt}",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )
@@ -465,7 +465,7 @@ fun VideoPlayerModal(
                             .align(Alignment.Center)
                             .size(64.dp)
                             .clip(CircleShape)
-                            .background(ObsidianVoid.copy(alpha = 0.78f))
+                            .background(Color.Black.copy(alpha = 0.72f))
                             .border(2.dp, AuroraCyan, CircleShape)
                             .clickable { isPlaying = !isPlaying }
                             .testTag("video_modal_play_pause"),
@@ -484,7 +484,7 @@ fun VideoPlayerModal(
                             .align(Alignment.BottomEnd)
                             .padding(12.dp),
                         shape = RoundedCornerShape(8.dp),
-                        color = ObsidianVoid.copy(alpha = 0.8f)
+                        color = Color.Black.copy(alpha = 0.76f)
                     ) {
                         Text(
                             text = video.durationText.ifBlank { "08:45" },

@@ -239,7 +239,7 @@ fun ActiveCallOverlay(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color(0xFF28101A), ObsidianVoid, Color(0xFF141016))
+                        colors = listOf(Color(0xFFDCEBFF), ObsidianVoid, Color(0xFFE7F3FF))
                     )
                 )
                 .safeDrawingPadding()
@@ -256,9 +256,9 @@ fun ActiveCallOverlay(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    ObsidianVoid.copy(alpha = 0.72f),
+                                    Color.Black.copy(alpha = 0.55f),
                                     Color.Transparent,
-                                    ObsidianVoid.copy(alpha = 0.86f)
+                                    Color.Black.copy(alpha = 0.72f)
                                 )
                             )
                         )

@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,13 +39,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -70,13 +79,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.example.model.ChatMessage
 import com.example.model.ChatMessageType
 import com.example.model.ChatThread
@@ -103,6 +116,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun MessagesScreen(
     currentUser: UserAccount,
+    directoryUsers: List<UserAccount> = emptyList(),
     chats: List<ChatThread>,
     activeChat: ChatThread?,
     onStartChat: (String) -> Unit,
@@ -110,6 +124,14 @@ fun MessagesScreen(
     onCloseThread: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onSendVoiceMessage: (threadId: String, durationSec: Int, voiceUriString: String?) -> Unit,
+    onSendAttachment: (
+        threadId: String,
+        messageType: ChatMessageType,
+        uriString: String,
+        displayName: String,
+        mimeType: String?
+    ) -> Unit = { _, _, _, _, _ -> },
+    onCopyUsername: (String) -> Unit = {},
     onStartCall: (thread: ChatThread, isVideoCall: Boolean) -> Unit
 ) {
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -119,9 +141,13 @@ fun MessagesScreen(
             currentUserId = currentUser.id,
             thread = activeChat,
             onBack = onCloseThread,
+            onCopyUsername = onCopyUsername,
             onSendMessage = { text -> onSendMessage(activeChat.id, text) },
             onSendVoiceMessage = { durationSec, uri ->
                 onSendVoiceMessage(activeChat.id, durationSec, uri)
+            },
+            onSendAttachment = { type, uri, name, mime ->
+                onSendAttachment(activeChat.id, type, uri, name, mime)
             },
             onStartAudioCall = { onStartCall(activeChat, false) },
             onStartVideoCall = { onStartCall(activeChat, true) }
@@ -129,8 +155,11 @@ fun MessagesScreen(
     } else {
         ChatListView(
             currentUser = currentUser,
+            directoryUsers = directoryUsers,
             chats = chats,
             onNewChatClick = { showNewChatDialog = true },
+            onStartChat = onStartChat,
+            onCopyUsername = onCopyUsername,
             onOpenThread = onOpenThread
         )
     }
@@ -150,10 +179,36 @@ fun MessagesScreen(
 @Composable
 private fun ChatListView(
     currentUser: UserAccount,
+    directoryUsers: List<UserAccount>,
     chats: List<ChatThread>,
     onNewChatClick: () -> Unit,
+    onStartChat: (String) -> Unit,
+    onCopyUsername: (String) -> Unit,
     onOpenThread: (String) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmed = searchQuery.trim()
+    val queryLower = trimmed.lowercase().removePrefix("@")
+
+    val filteredChats = remember(chats, queryLower) {
+        if (queryLower.isBlank()) chats
+        else chats.filter {
+            it.participantName.lowercase().contains(queryLower) ||
+                it.participantHandle.lowercase().contains(queryLower) ||
+                it.lastMessagePreview.lowercase().contains(queryLower)
+        }
+    }
+
+    val matchingUsers = remember(directoryUsers, queryLower) {
+        if (queryLower.isBlank()) emptyList()
+        else directoryUsers.filter {
+            it.fullName.lowercase().contains(queryLower) ||
+                it.username.lowercase().removePrefix("@").contains(queryLower)
+        }.take(5)
+    }
+
+    val clipboardManager = LocalClipboardManager.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -162,7 +217,7 @@ private fun ChatListView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -174,7 +229,7 @@ private fun ChatListView(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Text, Voice Notes, Audio & Video Calls",
+                    text = "Text, Photos, Files, Voice & Calls",
                     style = MaterialTheme.typography.bodyMedium,
                     color = OceanCobalt
                 )
@@ -194,7 +249,184 @@ private fun ChatListView(
             }
         }
 
-        if (chats.isEmpty()) {
+        // Direct @username Search Bar — opens chat immediately on search/tap
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = {
+                Text(
+                    text = "Search @username to open chat directly...",
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = "Search username", tint = AuroraCyan)
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = TextMuted)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = AuroraCyan,
+                unfocusedBorderColor = SlateBorder,
+                focusedContainerColor = SlateCard,
+                unfocusedContainerColor = SlateCard,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 10.dp)
+                .testTag("messages_search_input")
+        )
+
+        if (trimmed.isNotEmpty()) {
+            val normalizedHandle = if (trimmed.startsWith("@")) trimmed else "@$trimmed"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = IceBlueTint,
+                    border = BorderStroke(1.dp, AuroraCyan.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            onStartChat(normalizedHandle)
+                            searchQuery = ""
+                        }
+                        .testTag("messages_direct_open_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
+                                contentDescription = null,
+                                tint = AuroraCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Open chat with $normalizedHandle",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AuroraCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Send real messages, photos, files, voice or calls",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AuroraCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                matchingUsers.forEach { matched ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SlateCard,
+                        border = BorderStroke(1.dp, SlateBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                onStartChat(matched.username)
+                                searchQuery = ""
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                CreatorAvatar(
+                                    fullName = matched.fullName,
+                                    avatarUriString = matched.avatarUriString,
+                                    size = 38.dp
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = matched.fullName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (matched.isVerified) VerifiedBadge(size = 14.dp)
+                                    }
+                                    Text(
+                                        text = matched.username,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OceanCobalt
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(matched.username))
+                                        onCopyUsername(matched.username)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = "Copy ${matched.username}",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "Chat",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AuroraCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (filteredChats.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -230,13 +462,17 @@ private fun ChatListView(
                             )
                         }
                         Text(
-                            text = "No conversations yet",
+                            text = if (trimmed.isEmpty()) "No conversations yet" else "No matching threads",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Start a conversation by @username to send text, record voice messages, or make audio/video calls.",
+                            text = if (trimmed.isEmpty()) {
+                                "Paste or search a @username above to send text, photos, files, voice notes, or audio/video calls."
+                            } else {
+                                "Tap \"Open chat with\" above to start chatting immediately."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                             textAlign = TextAlign.Center
@@ -260,7 +496,7 @@ private fun ChatListView(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(chats, key = { it.id }) { thread ->
+                items(filteredChats, key = { it.id }) { thread ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -392,14 +628,22 @@ private fun ActiveConversationView(
     currentUserId: String,
     thread: ChatThread,
     onBack: () -> Unit,
+    onCopyUsername: (String) -> Unit,
     onSendMessage: (String) -> Unit,
     onSendVoiceMessage: (durationSec: Int, voiceUriString: String?) -> Unit,
+    onSendAttachment: (
+        messageType: ChatMessageType,
+        uriString: String,
+        displayName: String,
+        mimeType: String?
+    ) -> Unit,
     onStartAudioCall: () -> Unit,
     onStartVideoCall: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     var messageText by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
     var isRealRecorderActive by remember { mutableStateOf(false) }
@@ -409,6 +653,28 @@ private fun ActiveConversationView(
     val listState = rememberLazyListState()
     val recorder = remember(context) { AudioVoiceRecorder(context) }
     val player = remember(context) { VoiceNotePlayer(context) }
+
+    // Zero-permission Photo Picker for sending images in chat
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "photo_${System.currentTimeMillis()}.jpg"
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            onSendAttachment(ChatMessageType.IMAGE, uri.toString(), name, mime)
+        }
+    }
+
+    // Zero-permission Document Picker for sending files in chat
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "document_${System.currentTimeMillis()}"
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            onSendAttachment(ChatMessageType.FILE, uri.toString(), name, mime)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -515,11 +781,30 @@ private fun ActiveConversationView(
                             VerifiedBadge(size = 15.dp)
                         }
                     }
-                    Text(
-                        text = thread.participantHandle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OceanCobalt
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = thread.participantHandle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OceanCobalt,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy ${thread.participantHandle}",
+                            tint = OceanCobalt,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickable {
+                                    clipboardManager.setText(AnnotatedString(thread.participantHandle))
+                                    onCopyUsername(thread.participantHandle)
+                                }
+                                .testTag("chat_header_copy_username")
+                        )
+                    }
                 }
 
                 // Audio Call Button
@@ -536,7 +821,6 @@ private fun ActiveConversationView(
                         }
                     },
                     modifier = Modifier
-                        .size(44.dp)
                         .clip(CircleShape)
                         .background(SlateCard)
                         .testTag("chat_audio_call_button")
@@ -570,7 +854,6 @@ private fun ActiveConversationView(
                         }
                     },
                     modifier = Modifier
-                        .size(44.dp)
                         .clip(CircleShape)
                         .background(AuroraCyan.copy(alpha = 0.22f))
                         .testTag("chat_video_call_button")
@@ -633,6 +916,14 @@ private fun ActiveConversationView(
                                 }
                             }
                         )
+                        ChatMessageType.IMAGE -> ImageMessageBubble(
+                            message = msg,
+                            isFromMe = msg.senderId == currentUserId
+                        )
+                        ChatMessageType.FILE -> FileMessageBubble(
+                            message = msg,
+                            isFromMe = msg.senderId == currentUserId
+                        )
                         ChatMessageType.TEXT -> TextMessageBubble(
                             message = msg,
                             isFromMe = msg.senderId == currentUserId
@@ -664,10 +955,44 @@ private fun ActiveConversationView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    // Send Photo (zero-permission Photo Picker)
+                    IconButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SlateCard)
+                            .testTag("chat_attach_photo_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Image,
+                            contentDescription = "Send photo",
+                            tint = AuroraCyan
+                        )
+                    }
+
+                    // Send File / Document (zero-permission OpenDocument)
+                    IconButton(
+                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SlateCard)
+                            .testTag("chat_attach_file_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AttachFile,
+                            contentDescription = "Send file",
+                            tint = OceanCobalt
+                        )
+                    }
+
                     IconButton(
                         onClick = {
                             val hasMic = ContextCompat.checkSelfPermission(
@@ -681,10 +1006,9 @@ private fun ActiveConversationView(
                             }
                         },
                         modifier = Modifier
-                            .size(48.dp)
                             .clip(CircleShape)
                             .background(SlateCard)
-                            .border(1.dp, OceanCobalt.copy(alpha = 0.55f), CircleShape)
+                            .border(1.dp, OceanCobalt.copy(alpha = 0.4f), CircleShape)
                             .testTag("voice_record_button")
                     ) {
                         Icon(
@@ -697,7 +1021,7 @@ private fun ActiveConversationView(
                     OutlinedTextField(
                         value = messageText,
                         onValueChange = { messageText = it },
-                        placeholder = { Text("Write a message...", color = TextMuted) },
+                        placeholder = { Text("Message...", color = TextMuted) },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -722,12 +1046,13 @@ private fun ActiveConversationView(
                         },
                         enabled = messageText.isNotBlank(),
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AuroraCyan,
                             contentColor = Color.White
                         ),
                         modifier = Modifier
-                            .height(52.dp)
+                            .height(48.dp)
                             .testTag("chat_send_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
@@ -864,12 +1189,12 @@ private fun TextMessageBubble(
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White
+                    color = if (isFromMe) Color.White else TextPrimary
                 )
                 Text(
                     text = message.timestamp,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isFromMe) IceBlueTint.copy(alpha = 0.90f) else TextMuted,
+                    color = if (isFromMe) Color.White.copy(alpha = 0.85f) else TextMuted,
                     modifier = Modifier.align(Alignment.End)
                 )
             }
@@ -933,7 +1258,7 @@ private fun VoiceMessageBubble(
                                     .width(3.dp)
                                     .height((18 * frac).dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(if (isPlaying) OceanCobalt else IceBlueTint)
+                                    .background(if (isPlaying) OceanCobalt else AuroraCyan.copy(alpha = 0.55f))
                             )
                         }
                     }
@@ -994,4 +1319,138 @@ private fun CallLogBubble(message: ChatMessage) {
             }
         }
     }
+}
+
+@Composable
+private fun ImageMessageBubble(
+    message: ChatMessage,
+    isFromMe: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isFromMe) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (isFromMe) AuroraCyan else SlateCard,
+            border = BorderStroke(1.dp, if (isFromMe) OceanCobalt.copy(alpha = 0.5f) else SlateBorder),
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .testTag("image_bubble_${message.id}")
+        ) {
+            Column(modifier = Modifier.padding(6.dp)) {
+                if (!message.attachmentUriString.isNullOrBlank()) {
+                    AsyncImage(
+                        model = Uri.parse(message.attachmentUriString),
+                        contentDescription = message.attachmentName ?: "Photo attachment",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(IceBlueTint),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null, tint = AuroraCyan, modifier = Modifier.size(36.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = message.attachmentName ?: "Photo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFromMe) Color.White else TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = message.timestamp,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFromMe) Color.White.copy(alpha = 0.85f) else TextMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileMessageBubble(
+    message: ChatMessage,
+    isFromMe: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isFromMe) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (isFromMe) SlateElevated else SlateCard,
+            border = BorderStroke(1.dp, AuroraCyan.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .widthIn(min = 190.dp, max = 280.dp)
+                .testTag("file_bubble_${message.id}")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(IceBlueTint),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                        contentDescription = "File attachment",
+                        tint = AuroraCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = message.attachmentName ?: message.text.removePrefix("File: "),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Document • ${message.timestamp}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else null
+        }
+    }.getOrNull()
 }

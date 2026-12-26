@@ -66,11 +66,14 @@ import com.example.model.UserAccount
 import com.example.ui.components.ActiveCallOverlay
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.CreatePostModal
+import com.example.ui.components.CreateStoryModal
 import com.example.ui.components.EditProfileModal
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.PromotionFlowModal
+import com.example.ui.components.StoryViewerDialog
 import com.example.ui.components.VerificationPaymentModal
 import com.example.ui.components.VibnessLogoMark
+import com.example.ui.screens.AnalyticsDashboardModal
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeFeedScreen
 import com.example.ui.screens.IntroSplashScreen
@@ -78,6 +81,7 @@ import com.example.ui.screens.LongVideosScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideoPlayerModal
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.EmeraldSuccess
@@ -95,8 +99,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
         )
         val repository = LocalStorageVibnessRepository(applicationContext)
         setContent {
@@ -175,9 +185,14 @@ fun VibnessRoot(
                     isBusy = uiState.isAuthBusy,
                     authError = uiState.authError,
                     simulatedSmsToast = uiState.simulatedSmsToast,
+                    isRegisterOtpVerified = uiState.isRegisterOtpVerified,
                     onSwitchAuthMode = viewModel::switchAuthMode,
                     onDismissSmsToast = viewModel::dismissSmsToast,
+                    onSetAuthError = viewModel::setAuthError,
+                    onClearAuthError = viewModel::clearAuthError,
                     onSendOtpForRegister = viewModel::sendOtpForRegister,
+                    onVerifyRegisterOtp = viewModel::verifyRegisterOtp,
+                    onResetRegisterOtp = viewModel::resetRegisterOtpVerification,
                     onSendOtpForReset = viewModel::sendOtpForPasswordReset,
                     onRegister = viewModel::registerAccount,
                     onLogin = viewModel::loginWithPhone,
@@ -207,6 +222,48 @@ fun VibnessRoot(
                 initialType = createInitialType,
                 onDismiss = viewModel::closeCreatePostSheet,
                 onPublish = viewModel::createPost
+            )
+        }
+
+        if (uiState.showCreateStoryModal) {
+            CreateStoryModal(
+                onDismiss = viewModel::closeCreateStoryModal,
+                onPublish = viewModel::createStory
+            )
+        }
+
+        uiState.activeStoryViewerIndex?.let { startIndex ->
+            StoryViewerDialog(
+                stories = uiState.activeStories,
+                initialIndex = startIndex,
+                currentUserId = currentUser.id,
+                onStoryViewed = viewModel::recordStoryView,
+                onDeleteStory = viewModel::deleteStory,
+                onDismiss = viewModel::closeStoryViewer
+            )
+        }
+
+        if (uiState.showAnalyticsDashboard) {
+            AnalyticsDashboardModal(
+                user = currentUser,
+                summary = uiState.analyticsSummary,
+                ownPosts = uiState.userOwnPosts,
+                ownStories = uiState.userOwnStories,
+                onPromotePost = viewModel::openPromotionSetup,
+                onOpenVerification = viewModel::openEditProfileModal,
+                onDismiss = viewModel::closeAnalyticsDashboard
+            )
+        }
+
+        if (uiState.showSettingsScreen) {
+            SettingsScreen(
+                user = currentUser,
+                onBack = viewModel::closeSettings,
+                onTogglePrivacy = viewModel::setAccountPrivacy,
+                onToggleAutoEngagement = viewModel::toggleAutoEngagement,
+                onChangePassword = viewModel::changeAccountPassword,
+                onOpenEditProfile = viewModel::openEditProfileModal,
+                onLogout = viewModel::logoutSession
             )
         }
 
@@ -366,6 +423,7 @@ private fun VibnessMainShell(
                             MainTab.HOME -> HomeFeedScreen(
                                 currentUser = activeUser,
                                 rankedPosts = uiState.rankedFeedPosts,
+                                stories = uiState.activeStories,
                                 matchingUsers = uiState.matchingSearchUsers,
                                 selectedFilter = uiState.selectedFeedFilter,
                                 sortMode = uiState.feedSortMode,
@@ -374,10 +432,14 @@ private fun VibnessMainShell(
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onTapTag = viewModel::tapKeywordOrHashtag,
                                 onOpenNotifications = viewModel::openNotifications,
+                                onOpenAnalytics = viewModel::openAnalyticsDashboard,
+                                onOpenCreateStory = viewModel::openCreateStoryModal,
+                                onOpenStoryViewer = viewModel::openStoryViewer,
                                 onSelectSortMode = viewModel::selectFeedSortMode,
                                 onSelectFilter = viewModel::selectFeedFilter,
                                 onCreatePostClick = { onOpenCreateWithType(ContentType.TEXT) },
                                 onMessageUserClick = viewModel::startOrOpenChat,
+                                onCopyUsername = { handle -> viewModel.showToast("Copied $handle") },
                                 onToggleLike = viewModel::toggleLike,
                                 onOpenComments = viewModel::openComments,
                                 onSharePost = viewModel::sharePost,
@@ -412,6 +474,7 @@ private fun VibnessMainShell(
                             )
                             MainTab.MESSAGES -> MessagesScreen(
                                 currentUser = activeUser,
+                                directoryUsers = uiState.directoryUsers,
                                 chats = uiState.userChats,
                                 activeChat = uiState.activeChat,
                                 onStartChat = viewModel::startOrOpenChat,
@@ -419,12 +482,19 @@ private fun VibnessMainShell(
                                 onCloseThread = viewModel::closeChatThread,
                                 onSendMessage = viewModel::sendMessage,
                                 onSendVoiceMessage = viewModel::sendVoiceMessage,
+                                onSendAttachment = viewModel::sendAttachmentMessage,
+                                onCopyUsername = { handle -> viewModel.showToast("Copied $handle") },
                                 onStartCall = viewModel::startCall
                             )
                             MainTab.PROFILE -> ProfileScreen(
                                 user = activeUser,
                                 allPosts = uiState.posts,
+                                analyticsSummary = uiState.analyticsSummary,
                                 onEditProfileClick = viewModel::openEditProfileModal,
+                                onOpenSettings = viewModel::openSettings,
+                                onOpenAnalytics = viewModel::openAnalyticsDashboard,
+                                onOpenVerification = viewModel::openVerificationFlow,
+                                onCopyUsername = { handle -> viewModel.showToast("Copied $handle") },
                                 onLogoutClick = viewModel::logoutSession,
                                 onToggleLike = viewModel::toggleLike,
                                 onOpenComments = viewModel::openComments,

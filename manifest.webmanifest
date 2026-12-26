@@ -1,0 +1,18 @@
+{
+  "name": "Vibness",
+  "short_name": "Vibness",
+  "description": "Posts, Reels, Videos, Voice & Calls & Boost — Crimson Pulse Social Network",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0F0F14",
+  "theme_color": "#0F0F14",
+  "icons": [
+    {
+      "src": "./web/assets/vibness-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -10,12 +10,14 @@ import com.example.model.CreatorSummary
 import com.example.model.NotificationItem
 import com.example.model.PaymentMethod
 import com.example.model.PromotionInfo
+import com.example.model.StoryItem
 import com.example.model.UserAccount
 import com.example.model.VERIFIED_BADGE_FEE_BDT
 import com.example.model.VIBNESS_SEND_MONEY_NUMBER
 import com.example.model.VerificationPaymentInfo
 import com.example.model.VibnessPost
 import com.example.model.ViewerSignals
+import com.example.model.computeProfileCompletion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -237,6 +239,7 @@ interface VibnessRepository {
     fun observeActiveSessionUser(): Flow<UserAccount?>
     fun observeAllUsers(): Flow<List<UserAccount>>
     fun observePosts(): Flow<List<VibnessPost>>
+    fun observeStories(): Flow<List<StoryItem>>
     fun observeChats(uid: String): Flow<List<ChatThread>>
     fun observeActiveChatMessages(chatId: String): Flow<List<ChatMessage>>
     fun observePromotions(uid: String): Flow<List<PromotionInfo>>
@@ -251,10 +254,21 @@ interface VibnessRepository {
         requireExistingAccount: Boolean
     ): Result<Unit>
 
+    suspend fun checkPhoneOtp(
+        phoneNumber: String,
+        otpInput: String
+    ): Result<Unit>
+
     suspend fun registerPhoneAccount(
         fullName: String,
         username: String,
         phoneNumber: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String = "",
+        hometown: String = "",
+        country: String = "",
         otpInput: String,
         passwordHash: String
     ): Result<UserAccount>
@@ -270,17 +284,38 @@ interface VibnessRepository {
         newPasswordHash: String
     ): Result<Unit>
 
+    suspend fun changePassword(
+        phoneNumber: String,
+        currentPasswordHash: String,
+        newPasswordHash: String
+    ): Result<Unit>
+
+    suspend fun setAccountPrivacy(
+        uid: String,
+        isPrivate: Boolean
+    ): Result<UserAccount>
+
+    suspend fun setAutoEngagement(
+        uid: String,
+        enabled: Boolean
+    ): Result<UserAccount>
+
     suspend fun logoutActiveSession()
 
     suspend fun updateProfile(
         uid: String,
         fullName: String,
         username: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String = "",
+        hometown: String = "",
+        country: String = "",
         bio: String,
-        isVerified: Boolean,
         avatarUriString: String?,
         coverBannerUriString: String?
-    ): Result<Unit>
+    ): Result<UserAccount>
 
     suspend fun submitVerificationPayment(
         user: UserAccount,
@@ -300,6 +335,17 @@ interface VibnessRepository {
         mediaUriString: String?
     ): Result<Unit>
 
+    suspend fun createStory(
+        user: UserAccount,
+        caption: String,
+        mediaUriString: String?,
+        themeIndex: Int
+    ): Result<StoryItem>
+
+    suspend fun deleteStory(storyId: String): Result<Unit>
+
+    suspend fun recordStoryView(storyId: String, viewerId: String): Result<Unit>
+
     suspend fun deletePost(postId: String): Result<Unit>
 
     suspend fun toggleLike(postId: String, uid: String, currentlyLiked: Boolean): Result<Unit>
@@ -307,6 +353,12 @@ interface VibnessRepository {
     suspend fun sharePost(postId: String, currentShares: Int): Result<Unit>
 
     suspend fun recordPostView(postId: String, currentViews: Int): Result<Unit>
+
+    suspend fun incrementPostViews(postId: String, delta: Int): Result<Unit>
+
+    suspend fun addSimulatedLike(postId: String, simUserId: String): Result<Unit>
+
+    suspend fun incrementFollowers(uid: String, delta: Int): Result<Unit>
 
     suspend fun addComment(postId: String, user: UserAccount, text: String): Result<Unit>
 
@@ -334,7 +386,10 @@ interface VibnessRepository {
         text: String,
         messageType: ChatMessageType = ChatMessageType.TEXT,
         voiceDurationSec: Int = 0,
-        voiceUriString: String? = null
+        voiceUriString: String? = null,
+        attachmentUriString: String? = null,
+        attachmentName: String? = null,
+        attachmentMimeType: String? = null
     ): Result<Unit>
 
     fun persistLocalMedia(uriString: String, prefix: String): String
@@ -347,6 +402,7 @@ class InMemoryVibnessRepository : VibnessRepository {
     private val profiles = MutableStateFlow<Map<String, UserAccount>>(emptyMap())
     private val pendingOtps = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
     private val posts = MutableStateFlow<List<VibnessPost>>(emptyList())
+    private val stories = MutableStateFlow<List<StoryItem>>(emptyList())
     private val chats = MutableStateFlow<List<ChatThread>>(emptyList())
     private val chatMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val promotions = MutableStateFlow<Map<String, List<PromotionInfo>>>(emptyMap())
@@ -362,6 +418,8 @@ class InMemoryVibnessRepository : VibnessRepository {
         profiles.map { it.values.toList() }
 
     override fun observePosts(): Flow<List<VibnessPost>> = posts
+
+    override fun observeStories(): Flow<List<StoryItem>> = stories
 
     override fun observeChats(uid: String): Flow<List<ChatThread>> =
         chats.map { list -> list.filter { it.participantIds.contains(uid) } }
@@ -392,10 +450,28 @@ class InMemoryVibnessRepository : VibnessRepository {
         return Result.success(Unit)
     }
 
+    override suspend fun checkPhoneOtp(
+        phoneNumber: String,
+        otpInput: String
+    ): Result<Unit> {
+        val expectedOtp = pendingOtps.value[phoneNumber]?.first
+            ?: return Result.failure(IllegalStateException("Please tap Send OTP first."))
+        if (expectedOtp != otpInput.trim()) {
+            return Result.failure(IllegalArgumentException("Invalid OTP code. Check the SMS notification."))
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun registerPhoneAccount(
         fullName: String,
         username: String,
         phoneNumber: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String,
+        hometown: String,
+        country: String,
         otpInput: String,
         passwordHash: String
     ): Result<UserAccount> {
@@ -409,14 +485,23 @@ class InMemoryVibnessRepository : VibnessRepository {
         }
 
         val uid = "user_${UUID.randomUUID().toString().take(8)}"
-        val account = UserAccount(
+        val draft = UserAccount(
             id = uid,
             fullName = fullName,
             username = username,
             phoneNumber = phoneNumber,
+            email = email,
+            dateOfBirth = dateOfBirth,
+            gender = gender,
+            city = city,
+            hometown = hometown,
+            country = country,
             isVerified = false,
-            isPhoneVerified = true
+            isPhoneVerified = true,
+            isPrivateAccount = false,
+            createdAt = "Just now"
         )
+        val account = draft.copy(isVerified = computeProfileCompletion(draft).isComplete)
         pendingOtps.update { it - phoneNumber }
         profiles.update { it + (uid to account) }
         preferencesStore.savePhoneCredential(
@@ -468,6 +553,40 @@ class InMemoryVibnessRepository : VibnessRepository {
         return Result.success(Unit)
     }
 
+    override suspend fun changePassword(
+        phoneNumber: String,
+        currentPasswordHash: String,
+        newPasswordHash: String
+    ): Result<Unit> {
+        val cred = preferencesStore.findPhoneCredential(phoneNumber)
+            ?: return Result.failure(IllegalStateException("No account found for this phone number."))
+        if (cred.passwordHash != currentPasswordHash) {
+            return Result.failure(IllegalArgumentException("Current password is incorrect."))
+        }
+        preferencesStore.updatePhonePassword(phoneNumber, newPasswordHash)
+        return Result.success(Unit)
+    }
+
+    override suspend fun setAccountPrivacy(
+        uid: String,
+        isPrivate: Boolean
+    ): Result<UserAccount> {
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val updated = current.copy(isPrivateAccount = isPrivate)
+        profiles.update { it + (uid to updated) }
+        return Result.success(updated)
+    }
+
+    override suspend fun setAutoEngagement(
+        uid: String,
+        enabled: Boolean
+    ): Result<UserAccount> {
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val updated = current.copy(autoEngagementEnabled = enabled)
+        profiles.update { it + (uid to updated) }
+        return Result.success(updated)
+    }
+
     override suspend fun logoutActiveSession() {
         activeUid.value?.let { preferencesStore.setSessionLoggedIn(it, false) }
         activeUid.value = null
@@ -477,21 +596,34 @@ class InMemoryVibnessRepository : VibnessRepository {
         uid: String,
         fullName: String,
         username: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String,
+        hometown: String,
+        country: String,
         bio: String,
-        isVerified: Boolean,
         avatarUriString: String?,
         coverBannerUriString: String?
-    ): Result<Unit> {
+    ): Result<UserAccount> {
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val hasPaid = verificationPayments.value[uid] != null
+        val draft = current.copy(
+            fullName = fullName,
+            username = username,
+            email = email,
+            dateOfBirth = dateOfBirth,
+            gender = gender,
+            city = city,
+            hometown = hometown,
+            country = country,
+            bio = bio,
+            avatarUriString = avatarUriString,
+            coverBannerUriString = coverBannerUriString
+        )
+        val autoVerified = hasPaid || current.isVerified || computeProfileCompletion(draft).isComplete
+        val updated = draft.copy(isVerified = autoVerified)
         profiles.update { map ->
-            val current = map[uid] ?: return Result.failure(IllegalStateException("User not found"))
-            val updated = current.copy(
-                fullName = fullName,
-                username = username,
-                bio = bio,
-                isVerified = isVerified,
-                avatarUriString = avatarUriString,
-                coverBannerUriString = coverBannerUriString
-            )
             val existingCred = preferencesStore.findPhoneCredential(current.phoneNumber)
             if (existingCred != null) {
                 preferencesStore.savePhoneCredential(
@@ -507,14 +639,28 @@ class InMemoryVibnessRepository : VibnessRepository {
                         creator = post.creator.copy(
                             fullName = fullName,
                             username = username,
-                            isVerified = isVerified,
+                            isVerified = autoVerified,
                             avatarUriString = avatarUriString
                         )
                     )
                 } else post
             }
         }
-        return Result.success(Unit)
+        stories.update { list ->
+            list.map { story ->
+                if (story.creator.id == uid) {
+                    story.copy(
+                        creator = story.creator.copy(
+                            fullName = fullName,
+                            username = username,
+                            isVerified = autoVerified,
+                            avatarUriString = avatarUriString
+                        )
+                    )
+                } else story
+            }
+        }
+        return Result.success(updated)
     }
 
     override suspend fun submitVerificationPayment(
@@ -543,6 +689,13 @@ class InMemoryVibnessRepository : VibnessRepository {
                 if (post.creator.id == user.id) {
                     post.copy(creator = post.creator.copy(isVerified = true))
                 } else post
+            }
+        }
+        stories.update { list ->
+            list.map { story ->
+                if (story.creator.id == user.id) {
+                    story.copy(creator = story.creator.copy(isVerified = true))
+                } else story
             }
         }
         return Result.success(info)
@@ -575,9 +728,56 @@ class InMemoryVibnessRepository : VibnessRepository {
             durationText = durationText,
             mediaUriString = mediaUriString,
             createdAt = "Just now",
-            createdAtMillis = System.currentTimeMillis()
+            createdAtMillis = System.currentTimeMillis(),
+            viewsCount = 1
         )
         posts.update { listOf(post) + it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun createStory(
+        user: UserAccount,
+        caption: String,
+        mediaUriString: String?,
+        themeIndex: Int
+    ): Result<StoryItem> {
+        val now = System.currentTimeMillis()
+        val story = StoryItem(
+            id = "story_${UUID.randomUUID()}",
+            creator = CreatorSummary(
+                id = user.id,
+                fullName = user.fullName,
+                username = user.username,
+                isVerified = user.isVerified,
+                avatarUriString = user.avatarUriString
+            ),
+            caption = caption,
+            mediaUriString = mediaUriString,
+            themeIndex = themeIndex,
+            createdAt = "Just now",
+            createdAtMillis = now,
+            expiresAtMillis = now + 24L * 60L * 60L * 1000L,
+            viewerIds = listOf(user.id),
+            viewsCount = 1
+        )
+        stories.update { listOf(story) + it }
+        return Result.success(story)
+    }
+
+    override suspend fun deleteStory(storyId: String): Result<Unit> {
+        stories.update { it.filterNot { s -> s.id == storyId } }
+        return Result.success(Unit)
+    }
+
+    override suspend fun recordStoryView(storyId: String, viewerId: String): Result<Unit> {
+        stories.update { list ->
+            list.map { s ->
+                if (s.id == storyId) {
+                    val viewers = (s.viewerIds + viewerId).distinct()
+                    s.copy(viewerIds = viewers, viewsCount = s.viewsCount + 1)
+                } else s
+            }
+        }
         return Result.success(Unit)
     }
 
@@ -612,6 +812,36 @@ class InMemoryVibnessRepository : VibnessRepository {
             list.map { post ->
                 if (post.id == postId) post.copy(viewsCount = currentViews + 1) else post
             }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun incrementPostViews(postId: String, delta: Int): Result<Unit> {
+        if (delta <= 0) return Result.success(Unit)
+        posts.update { list ->
+            list.map { post ->
+                if (post.id == postId) post.copy(viewsCount = post.viewsCount + delta) else post
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun addSimulatedLike(postId: String, simUserId: String): Result<Unit> {
+        posts.update { list ->
+            list.map { post ->
+                if (post.id == postId && !post.likedByUserIds.contains(simUserId)) {
+                    post.copy(likedByUserIds = post.likedByUserIds + simUserId)
+                } else post
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun incrementFollowers(uid: String, delta: Int): Result<Unit> {
+        if (delta <= 0) return Result.success(Unit)
+        profiles.update { map ->
+            val current = map[uid] ?: return@update map
+            map + (uid to current.copy(followersCount = current.followersCount + delta))
         }
         return Result.success(Unit)
     }
@@ -701,7 +931,10 @@ class InMemoryVibnessRepository : VibnessRepository {
         text: String,
         messageType: ChatMessageType,
         voiceDurationSec: Int,
-        voiceUriString: String?
+        voiceUriString: String?,
+        attachmentUriString: String?,
+        attachmentName: String?,
+        attachmentMimeType: String?
     ): Result<Unit> {
         val msg = ChatMessage(
             id = "msg_${UUID.randomUUID()}",
@@ -711,7 +944,10 @@ class InMemoryVibnessRepository : VibnessRepository {
             createdAtMillis = System.currentTimeMillis(),
             messageType = messageType,
             voiceDurationSec = voiceDurationSec,
-            voiceUriString = voiceUriString
+            voiceUriString = voiceUriString,
+            attachmentUriString = attachmentUriString,
+            attachmentName = attachmentName,
+            attachmentMimeType = attachmentMimeType
         )
         chatMessages.update { map ->
             map + (chatId to (map[chatId].orEmpty() + msg))

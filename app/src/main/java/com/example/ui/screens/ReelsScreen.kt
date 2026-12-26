@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
@@ -190,7 +191,7 @@ private fun ReelPageItem(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF23111C), ObsidianVoid)
+                    colors = listOf(Color(0xFF0E1B33), Color(0xFF0A101D))
                 )
             )
             .clickable(
@@ -231,10 +232,10 @@ private fun ReelPageItem(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            ObsidianVoid.copy(alpha = 0.45f),
+                            Color.Black.copy(alpha = 0.48f),
                             Color.Transparent,
-                            Color(0xFF1A1018).copy(alpha = 0.50f),
-                            ObsidianVoid.copy(alpha = 0.92f)
+                            Color.Black.copy(alpha = 0.45f),
+                            Color.Black.copy(alpha = 0.88f)
                         )
                     )
                 )
@@ -250,8 +251,8 @@ private fun ReelPageItem(
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = ObsidianVoid.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, AuroraCyan.copy(alpha = 0.45f))
+                color = Color.Black.copy(alpha = 0.62f),
+                border = BorderStroke(1.dp, AuroraCyan.copy(alpha = 0.65f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -261,7 +262,7 @@ private fun ReelPageItem(
                     Text(
                         text = "Reels",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
+                        color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
                     if (reel.durationText.isNotBlank()) {
@@ -276,7 +277,7 @@ private fun ReelPageItem(
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = ObsidianVoid.copy(alpha = 0.65f),
+                color = Color.Black.copy(alpha = 0.62f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .clickable { isPlaying = !isPlaying }
@@ -296,7 +297,7 @@ private fun ReelPageItem(
                     Text(
                         text = if (isPlaying) "Playing" else "Paused",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -312,7 +313,7 @@ private fun ReelPageItem(
                 modifier = Modifier
                     .size(76.dp)
                     .clip(CircleShape)
-                    .background(ObsidianVoid.copy(alpha = 0.72f))
+                    .background(Color.Black.copy(alpha = 0.68f))
                     .border(2.dp, AuroraCyan, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -385,7 +386,7 @@ private fun ReelPageItem(
                     Text(
                         text = reel.caption,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimary.copy(alpha = 0.92f),
+                        color = Color.White.copy(alpha = 0.94f),
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -424,7 +425,7 @@ private fun ReelPageItem(
                         Text(
                             text = "${reel.creator.fullName} • Original Audio",
                             style = MaterialTheme.typography.labelSmall,
-                            color = IceBlueTint,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -454,8 +455,15 @@ private fun ReelPageItem(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                ReelActionIcon(
+                    icon = Icons.Filled.Visibility,
+                    label = "${formatCompactCount(reel.viewsCount)}",
+                    tint = OceanCobalt,
+                    testTag = "reel_views_${reel.id}",
+                    onClick = {}
+                )
                 ReelActionIcon(
                     icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     label = formatCompactCount(reel.likesCount),
@@ -514,7 +522,7 @@ private fun ReelActionIcon(
     icon: ImageVector,
     label: String,
     tint: Color,
-    containerColor: Color = ObsidianVoid.copy(alpha = 0.56f),
+    containerColor: Color = Color.Black.copy(alpha = 0.56f),
     testTag: String,
     onClick: () -> Unit
 ) {

@@ -10,11 +10,13 @@ import com.example.model.ContentType
 import com.example.model.CreatorSummary
 import com.example.model.PaymentMethod
 import com.example.model.PromotionInfo
+import com.example.model.StoryItem
 import com.example.model.UserAccount
 import com.example.model.VERIFIED_BADGE_FEE_BDT
 import com.example.model.VIBNESS_SEND_MONEY_NUMBER
 import com.example.model.VerificationPaymentInfo
 import com.example.model.VibnessPost
+import com.example.model.computeProfileCompletion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -45,6 +47,7 @@ class LocalStorageVibnessRepository(
     private val profiles = MutableStateFlow<Map<String, UserAccount>>(loadUsers())
     private val pendingOtps = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
     private val posts = MutableStateFlow<List<VibnessPost>>(loadPosts())
+    private val stories = MutableStateFlow<List<StoryItem>>(loadStories())
     private val chats = MutableStateFlow<List<ChatThread>>(loadChats())
     private val chatMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(loadMessages())
     private val promotions = MutableStateFlow<Map<String, List<PromotionInfo>>>(loadPromotions())
@@ -60,6 +63,8 @@ class LocalStorageVibnessRepository(
         profiles.map { it.values.toList() }
 
     override fun observePosts(): Flow<List<VibnessPost>> = posts
+
+    override fun observeStories(): Flow<List<StoryItem>> = stories
 
     override fun observeChats(uid: String): Flow<List<ChatThread>> =
         chats.map { list -> list.filter { it.participantIds.contains(uid) } }
@@ -90,10 +95,28 @@ class LocalStorageVibnessRepository(
         return Result.success(Unit)
     }
 
+    override suspend fun checkPhoneOtp(
+        phoneNumber: String,
+        otpInput: String
+    ): Result<Unit> {
+        val expectedOtp = pendingOtps.value[phoneNumber]?.first
+            ?: return Result.failure(IllegalStateException("Please tap Send OTP for this phone number first."))
+        if (expectedOtp != otpInput.trim()) {
+            return Result.failure(IllegalArgumentException("Invalid OTP code. Check the SMS notification."))
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun registerPhoneAccount(
         fullName: String,
         username: String,
         phoneNumber: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String,
+        hometown: String,
+        country: String,
         otpInput: String,
         passwordHash: String
     ): Result<UserAccount> {
@@ -107,15 +130,24 @@ class LocalStorageVibnessRepository(
         }
 
         val uid = "user_${UUID.randomUUID().toString().take(8)}"
-        val account = UserAccount(
+        val draft = UserAccount(
             id = uid,
             fullName = fullName,
             username = username,
             phoneNumber = phoneNumber,
+            email = email,
+            dateOfBirth = dateOfBirth,
+            gender = gender,
+            city = city,
+            hometown = hometown,
+            country = country,
             bio = "",
             isVerified = false,
-            isPhoneVerified = true
+            isPhoneVerified = true,
+            isPrivateAccount = false,
+            createdAt = nowFormatted()
         )
+        val account = draft.copy(isVerified = computeProfileCompletion(draft).isComplete)
         pendingOtps.update { it - phoneNumber }
 
         val updatedProfiles = profiles.value + (uid to account)
@@ -176,6 +208,44 @@ class LocalStorageVibnessRepository(
         return Result.success(Unit)
     }
 
+    override suspend fun changePassword(
+        phoneNumber: String,
+        currentPasswordHash: String,
+        newPasswordHash: String
+    ): Result<Unit> {
+        val cred = preferencesStore.findPhoneCredential(phoneNumber)
+            ?: return Result.failure(IllegalStateException("No registered account found for this phone number."))
+        if (cred.passwordHash != currentPasswordHash) {
+            return Result.failure(IllegalArgumentException("Current password is incorrect."))
+        }
+        preferencesStore.updatePhonePassword(phoneNumber, newPasswordHash)
+        return Result.success(Unit)
+    }
+
+    override suspend fun setAccountPrivacy(
+        uid: String,
+        isPrivate: Boolean
+    ): Result<UserAccount> {
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val updatedAccount = current.copy(isPrivateAccount = isPrivate)
+        val updatedProfiles = profiles.value + (uid to updatedAccount)
+        profiles.value = updatedProfiles
+        saveUsers(updatedProfiles)
+        return Result.success(updatedAccount)
+    }
+
+    override suspend fun setAutoEngagement(
+        uid: String,
+        enabled: Boolean
+    ): Result<UserAccount> {
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val updatedAccount = current.copy(autoEngagementEnabled = enabled)
+        val updatedProfiles = profiles.value + (uid to updatedAccount)
+        profiles.value = updatedProfiles
+        saveUsers(updatedProfiles)
+        return Result.success(updatedAccount)
+    }
+
     override suspend fun logoutActiveSession() {
         activeUid.value?.let { preferencesStore.setSessionLoggedIn(it, false) }
         activeUid.value = null
@@ -186,23 +256,36 @@ class LocalStorageVibnessRepository(
         uid: String,
         fullName: String,
         username: String,
+        email: String,
+        dateOfBirth: String,
+        gender: String,
+        city: String,
+        hometown: String,
+        country: String,
         bio: String,
-        isVerified: Boolean,
         avatarUriString: String?,
         coverBannerUriString: String?
-    ): Result<Unit> {
+    ): Result<UserAccount> {
         val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val hasPaid = verificationPayments.value[uid] != null
         val persistedAvatar = avatarUriString?.let { persistLocalMedia(it, "avatar_$uid") }
         val persistedBanner = coverBannerUriString?.let { persistLocalMedia(it, "banner_$uid") }
 
-        val updatedAccount = current.copy(
+        val draft = current.copy(
             fullName = fullName,
             username = username,
+            email = email,
+            dateOfBirth = dateOfBirth,
+            gender = gender,
+            city = city,
+            hometown = hometown,
+            country = country,
             bio = bio,
-            isVerified = isVerified,
             avatarUriString = persistedAvatar,
             coverBannerUriString = persistedBanner
         )
+        val autoVerified = hasPaid || current.isVerified || computeProfileCompletion(draft).isComplete
+        val updatedAccount = draft.copy(isVerified = autoVerified)
         val updatedProfiles = profiles.value + (uid to updatedAccount)
         profiles.value = updatedProfiles
         saveUsers(updatedProfiles)
@@ -219,7 +302,7 @@ class LocalStorageVibnessRepository(
                     creator = post.creator.copy(
                         fullName = fullName,
                         username = username,
-                        isVerified = isVerified,
+                        isVerified = autoVerified,
                         avatarUriString = persistedAvatar
                     )
                 )
@@ -227,7 +310,22 @@ class LocalStorageVibnessRepository(
         }
         posts.value = updatedPosts
         savePosts(updatedPosts)
-        return Result.success(Unit)
+
+        val updatedStories = stories.value.map { story ->
+            if (story.creator.id == uid) {
+                story.copy(
+                    creator = story.creator.copy(
+                        fullName = fullName,
+                        username = username,
+                        isVerified = autoVerified,
+                        avatarUriString = persistedAvatar
+                    )
+                )
+            } else story
+        }
+        stories.value = updatedStories
+        saveStories(updatedStories)
+        return Result.success(updatedAccount)
     }
 
     override suspend fun submitVerificationPayment(
@@ -262,6 +360,14 @@ class LocalStorageVibnessRepository(
         }
         posts.value = updatedPosts
         savePosts(updatedPosts)
+
+        val updatedStories = stories.value.map { story ->
+            if (story.creator.id == user.id) {
+                story.copy(creator = story.creator.copy(isVerified = true))
+            } else story
+        }
+        stories.value = updatedStories
+        saveStories(updatedStories)
         return Result.success(info)
     }
 
@@ -295,11 +401,67 @@ class LocalStorageVibnessRepository(
             durationText = durationText,
             mediaUriString = persistedMedia,
             createdAt = nowFormatted(),
-            createdAtMillis = System.currentTimeMillis()
+            createdAtMillis = System.currentTimeMillis(),
+            viewsCount = 1
         )
         val updated = listOf(post) + posts.value
         posts.value = updated
         savePosts(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun createStory(
+        user: UserAccount,
+        caption: String,
+        mediaUriString: String?,
+        themeIndex: Int
+    ): Result<StoryItem> {
+        val persistedMedia = mediaUriString?.let {
+            persistLocalMedia(it, "story_${user.id}")
+        }
+        val now = System.currentTimeMillis()
+        val story = StoryItem(
+            id = "story_${UUID.randomUUID()}",
+            creator = CreatorSummary(
+                id = user.id,
+                fullName = user.fullName,
+                username = user.username,
+                isVerified = user.isVerified,
+                avatarUriString = user.avatarUriString
+            ),
+            caption = caption,
+            mediaUriString = persistedMedia,
+            themeIndex = themeIndex,
+            createdAt = nowFormatted(),
+            createdAtMillis = now,
+            expiresAtMillis = now + 24L * 60L * 60L * 1000L,
+            viewerIds = listOf(user.id),
+            viewsCount = 1
+        )
+        val updated = listOf(story) + stories.value
+        stories.value = updated
+        saveStories(updated)
+        return Result.success(story)
+    }
+
+    override suspend fun deleteStory(storyId: String): Result<Unit> {
+        val updated = stories.value.filterNot { it.id == storyId }
+        stories.value = updated
+        saveStories(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun recordStoryView(storyId: String, viewerId: String): Result<Unit> {
+        val updated = stories.value.map { story ->
+            if (story.id == storyId) {
+                story.copy(
+                    viewerIds = (story.viewerIds + viewerId).distinct(),
+                    viewsCount = story.viewsCount + 1
+                )
+            } else story
+        }
+        stories.value = updated
+        saveStories(updated)
         return Result.success(Unit)
     }
 
@@ -337,6 +499,36 @@ class LocalStorageVibnessRepository(
         }
         posts.value = updated
         savePosts(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun incrementPostViews(postId: String, delta: Int): Result<Unit> {
+        if (delta <= 0) return Result.success(Unit)
+        val updated = posts.value.map { post ->
+            if (post.id == postId) post.copy(viewsCount = post.viewsCount + delta) else post
+        }
+        posts.value = updated
+        savePosts(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun addSimulatedLike(postId: String, simUserId: String): Result<Unit> {
+        val updated = posts.value.map { post ->
+            if (post.id == postId && !post.likedByUserIds.contains(simUserId)) {
+                post.copy(likedByUserIds = post.likedByUserIds + simUserId)
+            } else post
+        }
+        posts.value = updated
+        savePosts(updated)
+        return Result.success(Unit)
+    }
+
+    override suspend fun incrementFollowers(uid: String, delta: Int): Result<Unit> {
+        if (delta <= 0) return Result.success(Unit)
+        val current = profiles.value[uid] ?: return Result.failure(IllegalStateException("User not found"))
+        val updatedProfiles = profiles.value + (uid to current.copy(followersCount = current.followersCount + delta))
+        profiles.value = updatedProfiles
+        saveUsers(updatedProfiles)
         return Result.success(Unit)
     }
 
@@ -431,8 +623,14 @@ class LocalStorageVibnessRepository(
         text: String,
         messageType: ChatMessageType,
         voiceDurationSec: Int,
-        voiceUriString: String?
+        voiceUriString: String?,
+        attachmentUriString: String?,
+        attachmentName: String?,
+        attachmentMimeType: String?
     ): Result<Unit> {
+        val persistedAttachment = attachmentUriString?.let {
+            persistLocalMedia(it, "chat_${messageType.name.lowercase()}")
+        }
         val msg = ChatMessage(
             id = "msg_${UUID.randomUUID()}",
             senderId = senderId,
@@ -441,7 +639,10 @@ class LocalStorageVibnessRepository(
             createdAtMillis = System.currentTimeMillis(),
             messageType = messageType,
             voiceDurationSec = voiceDurationSec,
-            voiceUriString = voiceUriString
+            voiceUriString = voiceUriString,
+            attachmentUriString = persistedAttachment,
+            attachmentName = attachmentName,
+            attachmentMimeType = attachmentMimeType
         )
         val updatedMessages = chatMessages.value.toMutableMap()
         updatedMessages[chatId] = updatedMessages[chatId].orEmpty() + msg
@@ -467,7 +668,12 @@ class LocalStorageVibnessRepository(
             val ext = when {
                 mime.contains("video") -> "mp4"
                 mime.contains("audio") -> "m4a"
-                else -> "jpg"
+                mime.contains("pdf") -> "pdf"
+                mime.contains("image/png") -> "png"
+                mime.contains("image/webp") -> "webp"
+                mime.contains("image") -> "jpg"
+                mime.contains("text") -> "txt"
+                else -> "bin"
             }
             val outFile = File(dir, "${prefix}_${System.currentTimeMillis()}.$ext")
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -502,11 +708,20 @@ class LocalStorageVibnessRepository(
                     fullName = u.optString("fullName"),
                     username = u.optString("username"),
                     phoneNumber = u.optString("phoneNumber"),
+                    email = u.optString("email"),
+                    dateOfBirth = u.optString("dateOfBirth"),
+                    gender = u.optString("gender"),
+                    city = u.optString("city"),
+                    hometown = u.optString("hometown"),
+                    country = u.optString("country"),
                     bio = u.optString("bio"),
                     isVerified = u.optBoolean("isVerified", false),
                     isPhoneVerified = u.optBoolean("isPhoneVerified", true),
+                    isPrivateAccount = u.optBoolean("isPrivateAccount", false),
+                    autoEngagementEnabled = u.optBoolean("autoEngagementEnabled", true),
                     avatarUriString = u.optString("avatarUriString").ifBlank { null },
                     coverBannerUriString = u.optString("coverBannerUriString").ifBlank { null },
+                    createdAt = u.optString("createdAt"),
                     followersCount = u.optInt("followersCount", 0),
                     followingCount = u.optInt("followingCount", 0)
                 )
@@ -521,14 +736,24 @@ class LocalStorageVibnessRepository(
             obj.put(
                 id,
                 JSONObject().apply {
+                    put("id", u.id)
                     put("fullName", u.fullName)
                     put("username", u.username)
                     put("phoneNumber", u.phoneNumber)
+                    put("email", u.email)
+                    put("dateOfBirth", u.dateOfBirth)
+                    put("gender", u.gender)
+                    put("city", u.city)
+                    put("hometown", u.hometown)
+                    put("country", u.country)
                     put("bio", u.bio)
                     put("isVerified", u.isVerified)
                     put("isPhoneVerified", u.isPhoneVerified)
+                    put("isPrivateAccount", u.isPrivateAccount)
+                    put("autoEngagementEnabled", u.autoEngagementEnabled)
                     put("avatarUriString", u.avatarUriString ?: "")
                     put("coverBannerUriString", u.coverBannerUriString ?: "")
+                    put("createdAt", u.createdAt)
                     put("followersCount", u.followersCount)
                     put("followingCount", u.followingCount)
                 }
@@ -741,7 +966,10 @@ class LocalStorageVibnessRepository(
                                     ChatMessageType.valueOf(m.optString("messageType", "TEXT"))
                                 }.getOrDefault(ChatMessageType.TEXT),
                                 voiceDurationSec = m.optInt("voiceDurationSec", 0),
-                                voiceUriString = m.optString("voiceUriString").ifBlank { null }
+                                voiceUriString = m.optString("voiceUriString").ifBlank { null },
+                                attachmentUriString = m.optString("attachmentUriString").ifBlank { null },
+                                attachmentName = m.optString("attachmentName").ifBlank { null },
+                                attachmentMimeType = m.optString("attachmentMimeType").ifBlank { null }
                             )
                         )
                     }
@@ -766,6 +994,9 @@ class LocalStorageVibnessRepository(
                         put("messageType", m.messageType.name)
                         put("voiceDurationSec", m.voiceDurationSec)
                         put("voiceUriString", m.voiceUriString ?: "")
+                        put("attachmentUriString", m.attachmentUriString ?: "")
+                        put("attachmentName", m.attachmentName ?: "")
+                        put("attachmentMimeType", m.attachmentMimeType ?: "")
                     }
                 )
             }
@@ -877,6 +1108,72 @@ class LocalStorageVibnessRepository(
             )
         }
         prefs.edit().putString("verification_payments_json", obj.toString()).apply()
+    }
+
+    private fun loadStories(): List<StoryItem> {
+        val raw = prefs.getString("stories_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val now = System.currentTimeMillis()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val c = o.getJSONObject("creator")
+                    val expires = o.optLong("expiresAtMillis", 0L)
+                    if (expires > 0L && now > expires) continue
+                    add(
+                        StoryItem(
+                            id = o.getString("id"),
+                            creator = CreatorSummary(
+                                id = c.optString("id"),
+                                fullName = c.optString("fullName"),
+                                username = c.optString("username"),
+                                isVerified = c.optBoolean("isVerified", false),
+                                avatarUriString = c.optString("avatarUriString").ifBlank { null }
+                            ),
+                            caption = o.optString("caption"),
+                            mediaUriString = o.optString("mediaUriString").ifBlank { null },
+                            themeIndex = o.optInt("themeIndex", 0),
+                            createdAt = o.optString("createdAt"),
+                            createdAtMillis = o.optLong("createdAtMillis", 0L),
+                            expiresAtMillis = expires,
+                            viewerIds = jsonArrayToStrings(o.optJSONArray("viewerIds")),
+                            viewsCount = o.optInt("viewsCount", 1)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveStories(list: List<StoryItem>) {
+        val arr = JSONArray()
+        list.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put(
+                        "creator",
+                        JSONObject().apply {
+                            put("id", s.creator.id)
+                            put("fullName", s.creator.fullName)
+                            put("username", s.creator.username)
+                            put("isVerified", s.creator.isVerified)
+                            put("avatarUriString", s.creator.avatarUriString ?: "")
+                        }
+                    )
+                    put("caption", s.caption)
+                    put("mediaUriString", s.mediaUriString ?: "")
+                    put("themeIndex", s.themeIndex)
+                    put("createdAt", s.createdAt)
+                    put("createdAtMillis", s.createdAtMillis)
+                    put("expiresAtMillis", s.expiresAtMillis)
+                    put("viewerIds", JSONArray(s.viewerIds))
+                    put("viewsCount", s.viewsCount)
+                }
+            )
+        }
+        prefs.edit().putString("stories_json", arr.toString()).apply()
     }
 
     private fun jsonArrayToStrings(arr: JSONArray?): List<String> {
