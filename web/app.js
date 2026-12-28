@@ -165,7 +165,7 @@ function defaultCreateDraft(type = "TEXT") {
 
 function tabFromHash(hash) {
   const clean = (hash || "").replace(/^#\/?/, "").split("/")[0].toUpperCase();
-  if (["HOME", "REELS", "VIDEOS", "MESSAGES", "PROFILE"].includes(clean)) return clean;
+  if (["HOME", "REELS", "ANALYTICS", "MESSAGES", "PROFILE"].includes(clean)) return clean;
   return "HOME";
 }
 
@@ -829,7 +829,9 @@ document.addEventListener("click", (e) => {
   if (action === "open-analytics") {
     ui.openMenuPostId = null;
     ui.analyticsFilter = "ALL";
-    ui.modal = "ANALYTICS";
+    ui.modal = null;
+    ui.selectedTab = "ANALYTICS";
+    syncHashWithTab("ANALYTICS");
     render();
     return;
   }

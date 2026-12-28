@@ -26,12 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.Icon
@@ -76,10 +76,10 @@ import com.example.ui.components.StoryViewerDialog
 import com.example.ui.components.VerificationPaymentModal
 import com.example.ui.components.VibnessLogoMark
 import com.example.ui.screens.AnalyticsDashboardModal
+import com.example.ui.screens.AnalyticsDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeFeedScreen
 import com.example.ui.screens.IntroSplashScreen
-import com.example.ui.screens.LongVideosScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
@@ -487,14 +487,13 @@ private fun VibnessMainShell(
                                 onDeletePost = viewModel::deletePost,
                                 onPromotePost = viewModel::openPromotionSetup
                             )
-                            MainTab.VIDEOS -> LongVideosScreen(
-                                videos = uiState.longVideos,
-                                currentUserId = activeUser.id,
-                                onCreateVideoClick = { onOpenCreateWithType(ContentType.LONG_VIDEO) },
-                                onOpenVideoPlayer = viewModel::openVideoPlayer,
-                                onToggleLike = viewModel::toggleLike,
-                                onDeletePost = viewModel::deletePost,
-                                onPromotePost = viewModel::openPromotionSetup
+                            MainTab.ANALYTICS -> AnalyticsDashboardScreen(
+                                user = activeUser,
+                                summary = uiState.analyticsSummary,
+                                ownPosts = uiState.userOwnPosts,
+                                ownStories = uiState.userOwnStories,
+                                onPromotePost = viewModel::openPromotionSetup,
+                                onOpenVerification = viewModel::openEditProfileModal
                             )
                             MainTab.MESSAGES -> MessagesScreen(
                                 currentUser = activeUser,
@@ -513,11 +512,9 @@ private fun VibnessMainShell(
                             MainTab.PROFILE -> ProfileScreen(
                                 user = activeUser,
                                 allPosts = uiState.posts,
-                                analyticsSummary = uiState.analyticsSummary,
                                 onEditProfileClick = viewModel::openEditProfileModal,
                                 onOpenSettings = viewModel::openSettings,
-                                onOpenAnalytics = viewModel::openAnalyticsDashboard,
-                                onOpenVerification = viewModel::openVerificationFlow,
+                                onOpenAnalytics = { viewModel.selectTab(MainTab.ANALYTICS) },
                                 onCopyUsername = { handle -> viewModel.showToast("Copied $handle") },
                                 onLogoutClick = viewModel::logoutSession,
                                 onToggleLike = viewModel::toggleLike,
@@ -608,7 +605,7 @@ private fun TabIcon(
     val icon = when (tab) {
         MainTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
         MainTab.REELS -> if (selected) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle
-        MainTab.VIDEOS -> if (selected) Icons.Filled.OndemandVideo else Icons.Outlined.OndemandVideo
+        MainTab.ANALYTICS -> if (selected) Icons.Filled.BarChart else Icons.Outlined.BarChart
         MainTab.MESSAGES -> if (selected) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat
         MainTab.PROFILE -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
     }

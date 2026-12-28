@@ -646,7 +646,7 @@ export function renderMainShell(store, ui, activeUser) {
   const tabs = [
     { id: "HOME", label: "Home", icon: "home" },
     { id: "REELS", label: "Reels", icon: "reels" },
-    { id: "VIDEOS", label: "Videos", icon: "videos" },
+    { id: "ANALYTICS", label: "Analytics", icon: "barChart" },
     { id: "MESSAGES", label: "Messages", icon: "messages" },
     { id: "PROFILE", label: "Profile", icon: "profile" }
   ];
@@ -654,7 +654,7 @@ export function renderMainShell(store, ui, activeUser) {
   let screenHtml = "";
   if (ui.selectedTab === "HOME") screenHtml = renderHomeScreen(store, ui, activeUser);
   else if (ui.selectedTab === "REELS") screenHtml = renderReelsScreen(store, ui, activeUser);
-  else if (ui.selectedTab === "VIDEOS") screenHtml = renderLongVideosScreen(store, ui, activeUser);
+  else if (ui.selectedTab === "ANALYTICS") screenHtml = renderAnalyticsDashboardScreen(store, ui, activeUser);
   else if (ui.selectedTab === "MESSAGES") screenHtml = renderMessagesScreen(store, ui, activeUser);
   else screenHtml = renderProfileScreen(store, ui, activeUser);
 
@@ -1306,10 +1306,6 @@ function renderProfileScreen(store, ui, activeUser) {
               ${avatarHtml(activeUser.fullName, activeUser.avatarRef, 84)}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-              <button class="btn-outline-crimson" data-action="open-analytics" data-testid="profile-analytics-btn">
-                ${icon("barChart", 16, "#1877F2")}
-                <span>Dashboard</span>
-              </button>
               <button class="btn-primary-crimson" style="min-height:44px;padding:0 14px;font-size:0.88rem;" data-action="open-edit-profile">
                 ${icon("edit", 16, "#FFFFFF")}
                 <span>Edit Profile</span>
@@ -1338,15 +1334,6 @@ function renderProfileScreen(store, ui, activeUser) {
               ${icon(activeUser.isPrivateAccount ? "lock" : "globe", 13, activeUser.isPrivateAccount ? "#92400E" : "#0A66C2")}
               <span>${activeUser.isPrivateAccount ? "Private Account" : "Public Account"} • Personal info hidden</span>
             </button>
-          </div>
-
-          ${renderCompletionChecklistHtml(completion)}
-
-          <div style="margin-top:12px;">
-            <a class="download-app-btn solid" style="width:100%;" href="${esc(VIBNESS_APK_DOWNLOAD_URL)}" target="_blank" rel="noopener" data-testid="profile-download-apk-btn">
-              ${icon("download", 18, "#FFFFFF")}
-              <span>Download Vibness App (APK)</span>
-            </a>
           </div>
 
           <div class="profile-stats-grid">
@@ -1462,7 +1449,21 @@ export function renderStoryViewer(stories, ui, activeUser) {
   `;
 }
 
+function renderAnalyticsDashboardScreen(store, ui, activeUser) {
+  return `<div class="screen-container">${renderAnalyticsDashboardInner(store, ui, activeUser, true)}</div>`;
+}
+
 function renderAnalyticsDashboardModal(store, ui, activeUser) {
+  return `
+    <div class="modal-backdrop" data-action="close-modal-backdrop">
+      <div class="modal-sheet fullscreen" role="dialog" aria-modal="true" aria-label="Creator Analytics Dashboard">
+        ${renderAnalyticsDashboardInner(store, ui, activeUser, false)}
+      </div>
+    </div>
+  `;
+}
+
+function renderAnalyticsDashboardInner(store, ui, activeUser, isEmbedded) {
   const filter = ui.analyticsFilter || "ALL";
   const allMyPosts = store.posts.filter((p) => p.creator.id === activeUser.id);
   const myStories = (store.stories || []).filter((s) => s.creatorId === activeUser.id && (!s.expiresAtMillis || s.expiresAtMillis > Date.now()));
@@ -1493,23 +1494,22 @@ function renderAnalyticsDashboardModal(store, ui, activeUser) {
   const maxViews = Math.max(1, ...breakdownTypes.map((b) => b.views));
 
   return `
-    <div class="modal-backdrop" data-action="close-modal-backdrop">
-      <div class="modal-sheet fullscreen" role="dialog" aria-modal="true" aria-label="Creator Analytics Dashboard">
-        <div class="modal-header">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="width:40px;height:40px;border-radius:12px;background:#E7F3FF;display:flex;align-items:center;justify-content:center;">
-              ${icon("barChart", 22, "#1877F2")}
-            </span>
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h2>Creator Dashboard</h2>
-                ${activeUser.autoEngagementEnabled !== false ? `<span class="demo-growth-pill">${icon("trending", 12, "#0A66C2")} Includes Demo Auto-Growth</span>` : ""}
-              </div>
-              <div style="font-size:0.76rem;color:var(--text-secondary);">Live post views, likes, comments &amp; story reach</div>
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="width:40px;height:40px;border-radius:12px;background:#E7F3FF;display:flex;align-items:center;justify-content:center;">
+            ${icon("barChart", 22, "#1877F2")}
+          </span>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h2>Analytics Dashboard</h2>
+              ${activeUser.autoEngagementEnabled !== false ? `<span class="demo-growth-pill">${icon("trending", 12, "#0A66C2")} Includes Demo Auto-Growth</span>` : ""}
             </div>
+            <div style="font-size:0.76rem;color:var(--text-secondary);">Live post views, likes, comments &amp; story reach</div>
           </div>
-          <button class="icon-circle-btn" style="width:38px;height:38px;" data-action="close-modal" aria-label="Close dashboard">${icon("close", 18, "#4B4F56")}</button>
         </div>
+        ${isEmbedded ? "" : `<button class="icon-circle-btn" style="width:38px;height:38px;" data-action="close-modal" aria-label="Close dashboard">${icon("close", 18, "#4B4F56")}</button>`}
+      </div>
 
         <div class="kpi-grid">
           <div class="kpi-card"><span class="kpi-val">${formatCompactCount(totalViews)}</span><span class="kpi-lbl">Total Post Views</span></div>
@@ -1620,7 +1620,6 @@ function renderAnalyticsDashboardModal(store, ui, activeUser) {
                 }).join("")}
               </div>`
         )}
-      </div>
     </div>
   `;
 }

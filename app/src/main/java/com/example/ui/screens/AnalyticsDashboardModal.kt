@@ -82,6 +82,34 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VerifiedBlue
 
 @Composable
+fun AnalyticsDashboardScreen(
+    user: UserAccount,
+    summary: CreatorAnalyticsSummary,
+    ownPosts: List<VibnessPost>,
+    ownStories: List<StoryItem>,
+    onPromotePost: (VibnessPost) -> Unit,
+    onOpenVerification: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("analytics_dashboard_screen"),
+        color = ObsidianVoid
+    ) {
+        AnalyticsDashboardContent(
+            user = user,
+            summary = summary,
+            ownPosts = ownPosts,
+            ownStories = ownStories,
+            onPromotePost = onPromotePost,
+            onOpenVerification = onOpenVerification,
+            showCloseButton = false,
+            onDismiss = {}
+        )
+    }
+}
+
+@Composable
 fun AnalyticsDashboardModal(
     user: UserAccount,
     summary: CreatorAnalyticsSummary,
@@ -93,6 +121,41 @@ fun AnalyticsDashboardModal(
 ) {
     BackHandler(onBack = onDismiss)
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("analytics_dashboard_modal"),
+            color = ObsidianVoid
+        ) {
+            AnalyticsDashboardContent(
+                user = user,
+                summary = summary,
+                ownPosts = ownPosts,
+                ownStories = ownStories,
+                onPromotePost = onPromotePost,
+                onOpenVerification = onOpenVerification,
+                showCloseButton = true,
+                onDismiss = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsDashboardContent(
+    user: UserAccount,
+    summary: CreatorAnalyticsSummary,
+    ownPosts: List<VibnessPost>,
+    ownStories: List<StoryItem>,
+    onPromotePost: (VibnessPost) -> Unit,
+    onOpenVerification: () -> Unit,
+    showCloseButton: Boolean,
+    onDismiss: () -> Unit
+) {
     var selectedFilter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Photo", "Text", "Reel", "Long Video", "Stories")
 
@@ -111,75 +174,67 @@ fun AnalyticsDashboardModal(
         summary.breakdown.maxOfOrNull { it.views }?.coerceAtLeast(1) ?: 1
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .testTag("analytics_dashboard_modal"),
-            color = ObsidianVoid
+                .fillMaxWidth()
+                .background(SlateSurface)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header
-                Row(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SlateSurface)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AuroraCyan.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AuroraCyan.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.BarChart,
-                                contentDescription = null,
-                                tint = AuroraCyan
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Creator Dashboard",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Insights & Reach for ${user.username}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OceanCobalt
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("close_analytics_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close dashboard",
-                            tint = TextPrimary
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = null,
+                        tint = AuroraCyan
+                    )
                 }
+                Column {
+                    Text(
+                        text = "Analytics Dashboard",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Insights & Reach for ${user.username}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OceanCobalt
+                    )
+                }
+            }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            if (showCloseButton) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_analytics_button")
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close dashboard",
+                        tint = TextPrimary
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
                     // Verified Badge Status Upsell if unpaid
                     if (!user.isVerified) {
                         item {
@@ -644,8 +699,6 @@ fun AnalyticsDashboardModal(
                 }
             }
         }
-    }
-}
 
 @Composable
 private fun KpiCard(

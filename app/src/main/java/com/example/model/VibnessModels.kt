@@ -3,7 +3,7 @@ package com.example.model
 enum class MainTab(val label: String) {
     HOME("Home"),
     REELS("Reels"),
-    VIDEOS("Videos"),
+    ANALYTICS("Analytics"),
     MESSAGES("Messages"),
     PROFILE("Profile")
 }
