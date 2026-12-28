@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -40,6 +43,8 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
@@ -49,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -115,6 +121,7 @@ fun ReelsScreen(
     }
 
     val pagerState = rememberPagerState(pageCount = { reels.size })
+    var isMuted by remember { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage, reels.size) {
         reels.getOrNull(pagerState.currentPage)?.let { active ->
@@ -134,6 +141,8 @@ fun ReelsScreen(
             reel = reel,
             currentUserId = currentUserId,
             isActivePage = pagerState.currentPage == page,
+            isMuted = isMuted,
+            onToggleMute = { isMuted = !isMuted },
             onTapTag = onTapTag,
             onToggleLike = { onToggleLike(reel.id) },
             onOpenComments = { onOpenComments(reel.id) },
@@ -149,6 +158,8 @@ private fun ReelPageItem(
     reel: VibnessPost,
     currentUserId: String,
     isActivePage: Boolean,
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
     onTapTag: (String) -> Unit,
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
@@ -159,6 +170,16 @@ private fun ReelPageItem(
     var isPlaying by remember(reel.id) { mutableStateOf(true) }
     var progress by remember(reel.id) { mutableFloatStateOf(0.12f) }
     var videoError by remember(reel.id) { mutableStateOf(false) }
+    var mediaPlayerRef by remember(reel.id) { mutableStateOf<MediaPlayer?>(null) }
+
+    LaunchedEffect(isMuted, isActivePage, mediaPlayerRef) {
+        val vol = if (isMuted || !isActivePage) 0f else 1f
+        runCatching { mediaPlayerRef?.setVolume(vol, vol) }
+    }
+
+    DisposableEffect(reel.id) {
+        onDispose { mediaPlayerRef = null }
+    }
 
     val isLiked = reel.isLikedBy(currentUserId)
     val isOwner = reel.creator.id == currentUserId
@@ -204,9 +225,20 @@ private fun ReelPageItem(
             AndroidView(
                 factory = { ctx ->
                     VideoView(ctx).apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                    .build()
+                            )
+                        }
                         setVideoURI(Uri.parse(reel.mediaUriString))
                         setOnPreparedListener { mp ->
+                            mediaPlayerRef = mp
                             mp.isLooping = true
+                            val vol = if (isMuted || !isActivePage) 0f else 1f
+                            runCatching { mp.setVolume(vol, vol) }
                             if (isPlaying && isActivePage) start()
                         }
                         setOnErrorListener { _, _, _ ->
@@ -216,6 +248,8 @@ private fun ReelPageItem(
                     }
                 },
                 update = { view ->
+                    val vol = if (isMuted || !isActivePage) 0f else 1f
+                    runCatching { mediaPlayerRef?.setVolume(vol, vol) }
                     if (isPlaying && isActivePage) {
                         if (!view.isPlaying) view.start()
                     } else {
@@ -275,30 +309,62 @@ private fun ReelPageItem(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color.Black.copy(alpha = 0.62f),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable { isPlaying = !isPlaying }
-                    .testTag("reel_play_toggle_${reel.id}")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onToggleMute)
+                        .testTag("reel_mute_toggle_${reel.id}")
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause reel" else "Play reel",
-                        tint = AuroraCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (isPlaying) "Playing" else "Paused",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                            contentDescription = if (isMuted) "Unmute reel sound" else "Mute reel sound",
+                            tint = if (isMuted) Color(0xFFFCA5A5) else AuroraCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isMuted) "Muted" else "Sound",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { isPlaying = !isPlaying }
+                        .testTag("reel_play_toggle_${reel.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause reel" else "Play reel",
+                            tint = AuroraCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isPlaying) "Playing" else "Paused",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
                 }
             }
         }

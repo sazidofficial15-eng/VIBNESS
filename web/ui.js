@@ -821,7 +821,7 @@ function renderReelsScreen(store, ui, activeUser) {
         const views = Math.max(1, reel.viewsCount || 1);
         return `
           <section class="reel-slide" data-reel-id="${esc(reel.id)}">
-            ${videoSrc ? `<video class="reel-video-bg" src="${esc(videoSrc)}" loop playsinline ${isPaused ? "" : "autoplay"} muted></video>` : ""}
+            ${videoSrc ? `<video class="reel-video-bg" data-reel-video="${esc(reel.id)}" src="${esc(videoSrc)}" loop playsinline ${isPaused ? "" : "autoplay"} ${ui.reelsMuted ? "muted" : ""}></video>` : ""}
             <div class="reel-scrim"></div>
 
             <div class="reel-top-row">
@@ -830,10 +830,16 @@ function renderReelsScreen(store, ui, activeUser) {
                 <span style="color:#93C5FD;">• ${formatCompactCount(views)} views</span>
                 ${reel.durationText ? `<span style="color:#FFFFFF;">• ${esc(reel.durationText)}</span>` : ""}
               </div>
-              <button class="reel-pill" data-action="toggle-reel-play" data-post-id="${esc(reel.id)}">
-                ${icon(isPaused ? "play" : "pause", 16, "#FFFFFF")}
-                <span>${isPaused ? "Paused" : "Playing"}</span>
-              </button>
+              <div class="reel-top-controls">
+                <button type="button" class="reel-pill" data-action="toggle-reel-mute" data-post-id="${esc(reel.id)}" aria-label="${ui.reelsMuted ? "Unmute reel sound" : "Mute reel sound"}" data-testid="reel-mute-btn">
+                  ${icon(ui.reelsMuted ? "volumeOff" : "volumeUp", 16, ui.reelsMuted ? "#FCA5A5" : "#93C5FD")}
+                  <span>${ui.reelsMuted ? "Muted" : "Sound"}</span>
+                </button>
+                <button type="button" class="reel-pill" data-action="toggle-reel-play" data-post-id="${esc(reel.id)}">
+                  ${icon(isPaused ? "play" : "pause", 16, "#FFFFFF")}
+                  <span>${isPaused ? "Paused" : "Playing"}</span>
+                </button>
+              </div>
             </div>
 
             ${isPaused ? `

@@ -53,6 +53,7 @@ const ui = {
   activeChatId: null,
   profileTab: 0,
   pausedReels: {},
+  reelsMuted: false,
   modal: null,
   settingsMsg: null,
   commentPostId: null,
@@ -261,6 +262,7 @@ function render(preserveFocusId = null) {
       const nextReels = document.querySelector(".reels-viewport");
       if (nextReels) nextReels.scrollTop = prevReelsScroll;
     }
+    attachReelsPlaybackSync();
   }
 
   if (focusId) {
@@ -272,6 +274,66 @@ function render(preserveFocusId = null) {
       }
     }
   }
+}
+
+let reelsScrollDebounce = null;
+function syncVisibleReelAudio() {
+  const viewport = document.querySelector(".reels-viewport");
+  if (!viewport || ui.selectedTab !== "REELS") return;
+  const vpRect = viewport.getBoundingClientRect();
+  const vpCenter = vpRect.top + vpRect.height / 2;
+  const slides = Array.from(viewport.querySelectorAll(".reel-slide"));
+  let activeSlide = null;
+  let bestDist = Infinity;
+  for (const s of slides) {
+    const r = s.getBoundingClientRect();
+    const dist = Math.abs(r.top + r.height / 2 - vpCenter);
+    if (dist < bestDist) {
+      bestDist = dist;
+      activeSlide = s;
+    }
+  }
+  for (const s of slides) {
+    const video = s.querySelector("video.reel-video-bg");
+    if (!video) continue;
+    const reelId = s.dataset.reelId;
+    const isPaused = !!ui.pausedReels[reelId];
+    if (s === activeSlide && !isPaused && !ui.modal) {
+      video.volume = 1.0;
+      video.muted = !!ui.reelsMuted;
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          if (!video.muted) {
+            ui.reelsMuted = true;
+            video.muted = true;
+            video.play().catch(() => {});
+            const muteBtns = document.querySelectorAll("[data-action='toggle-reel-mute']");
+            muteBtns.forEach((btn) => {
+              btn.setAttribute("aria-label", "Unmute reel sound");
+              const span = btn.querySelector("span");
+              if (span) span.textContent = "Muted";
+            });
+          }
+        });
+      }
+    } else {
+      video.pause();
+    }
+  }
+}
+
+function attachReelsPlaybackSync() {
+  const viewport = document.querySelector(".reels-viewport");
+  if (!viewport) return;
+  if (!viewport.dataset.soundBound) {
+    viewport.dataset.soundBound = "1";
+    viewport.addEventListener("scroll", () => {
+      if (reelsScrollDebounce) clearTimeout(reelsScrollDebounce);
+      reelsScrollDebounce = setTimeout(syncVisibleReelAudio, 120);
+    }, { passive: true });
+  }
+  syncVisibleReelAudio();
 }
 
 function attachMediaInputs() {
@@ -1399,6 +1461,29 @@ document.addEventListener("click", (e) => {
   if (action === "toggle-reel-play") {
     const id = target.dataset.postId;
     ui.pausedReels[id] = !ui.pausedReels[id];
+    const video = document.querySelector(`video[data-reel-video="${id}"]`);
+    if (video) {
+      if (ui.pausedReels[id]) video.pause();
+      else {
+        video.volume = 1.0;
+        video.muted = !!ui.reelsMuted;
+        video.play().catch(() => {});
+      }
+    }
+    render();
+    return;
+  }
+  if (action === "toggle-reel-mute") {
+    ui.reelsMuted = !ui.reelsMuted;
+    document.querySelectorAll("video.reel-video-bg").forEach((v) => {
+      v.muted = !!ui.reelsMuted;
+      v.volume = 1.0;
+    });
+    const activeId = target.dataset.postId;
+    if (!ui.reelsMuted && activeId && !ui.pausedReels[activeId]) {
+      const activeVideo = document.querySelector(`video[data-reel-video="${activeId}"]`);
+      if (activeVideo) activeVideo.play().catch(() => {});
+    }
     render();
     return;
   }
